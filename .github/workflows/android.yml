@@ -1,0 +1,52 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      FORTIS_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - name: Build web bundle
+        run: python3 build.py
+      - run: npx cap sync android
+      - name: Version name
+        run: echo "FORTIS_VERSION_NAME=$(node -p "require('./package.json').version")" >> $GITHUB_ENV
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.FORTIS_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/fortis.jks
+            echo "FORTIS_KEYSTORE=$RUNNER_TEMP/fortis.jks" >> $GITHUB_ENV
+          fi
+      - name: Build APK
+        working-directory: android
+        env:
+          FORTIS_KEYSTORE_PASS: ${{ secrets.FORTIS_KEYSTORE_PASS }}
+          FORTIS_KEY_ALIAS: ${{ secrets.FORTIS_KEY_ALIAS }}
+          FORTIS_KEY_PASS: ${{ secrets.FORTIS_KEY_PASS }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$FORTIS_KEYSTORE" ]; then ./gradlew assembleRelease --no-daemon; cp app/build/outputs/apk/release/app-release.apk ../Fortis.apk
+          else ./gradlew assembleDebug --no-daemon; cp app/build/outputs/apk/debug/app-debug.apk ../Fortis.apk; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: Fortis-apk, path: Fortis.apk }
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with: { files: Fortis.apk }

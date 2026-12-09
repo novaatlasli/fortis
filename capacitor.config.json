@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.novaatlasli.fortis",
+  "appName": "Fortis",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#4ea8ee" },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_fortis", "iconColor": "#ff7a2f" }
+  }
+}
