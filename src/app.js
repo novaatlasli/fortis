@@ -1,5 +1,5 @@
 // Fortis app
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 const KEY = 'fortis.v1';
 
 /* ---------- 存储 ---------- */
@@ -13,7 +13,8 @@ const Store = {
   save(s) {
     this.mem = s;
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* 预览环境可能不允许存储 */ }
-    if (window.FortisNative && window.FortisNative.onSave) window.FortisNative.onSave(s);
+    N.persist(s); N.syncSoon(s, r => { if (r && r.ok) { s.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} } });
+    scheduleWidget();
   },
 };
 function defaults() {
@@ -21,8 +22,9 @@ function defaults() {
   Object.keys(EX).forEach(k => { if (EX[k].ladder) levels[k] = EX[k].start || 0; });
   return {
     v: 1,
-    settings: { wake: '07:00', sleep: '23:00', train: '16:30', start: PLAN.defaultStart },
-    levels, logs: {}, weekly: {}, tests: {}, created: new Date().toISOString(),
+    settings: { wake: '07:00', sleep: '23:00', train: '16:30', start: PLAN.defaultStart, studyMin: 45, breakMin: 2,
+      reminders: { morning: true, train: true, stretch: true, bed: true }, syncToken: '', syncRepo: 'novaatlasli/fortis-data' },
+    levels, logs: {}, weekly: {}, tests: {}, levelHistory: [], study: null, sleepStart: null, created: new Date().toISOString(),
   };
 }
 function migrate(s) {
@@ -30,7 +32,8 @@ function migrate(s) {
   if (!s || typeof s !== 'object') return d;
   s.settings = Object.assign(d.settings, s.settings || {});
   s.levels = Object.assign(d.levels, s.levels || {});
-  s.logs = s.logs || {}; s.weekly = s.weekly || {}; s.tests = s.tests || {};
+  s.settings.reminders = Object.assign({ morning: true, train: true, stretch: true, bed: true }, s.settings.reminders || {});
+  s.logs = s.logs || {}; s.weekly = s.weekly || {}; s.tests = s.tests || {}; s.levelHistory = s.levelHistory || [];
   s.v = 1;
   return s;
 }
@@ -189,6 +192,7 @@ const I = {
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>',
   map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1.3Z"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
   timer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>',
 };
 
@@ -199,6 +203,8 @@ function viewDate() { return V.date || today(); }
 /* ---------- 渲染 ---------- */
 function render() {
   const b = applyTheme();
+  if (V.mode) { $('#main').innerHTML = renderMode(b); $('#nav').style.display = 'none'; return; }
+  $('#nav').style.display = '';
   const pages = { today: pageToday, train: pageTrain, food: pageFood, rec: pageRec, plan: pagePlan };
   $('#main').innerHTML = pages[V.tab](b);
   document.querySelectorAll('.nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === V.tab));
@@ -262,19 +268,20 @@ function pageToday(b) {
       ${isTrainType(type) ? `<button class="btn block" style="margin-top:12px" data-act="goTrain">${lg.done ? '查看训练记录' : '去训练'}</button>` : ''}
     </section>` : '';
 
-  const tlHtml = `<section class="sheet"><div class="spread"><h2 style="margin:0">${isToday ? '今天' : cnDate(s)}</h2>
+  const tlHtml = `<section class="sheet"><div class="spread"><h2 style="margin:0">${isToday ? '完美的一天' : cnDate(s)}</h2>
       <div class="row"><button class="step" data-act="day" data-d="-1" aria-label="前一天">‹</button><button class="step" data-act="day" data-d="1" aria-label="后一天">›</button></div></div>
       <ul class="tl">${tl.items.map((it, k) => {
         const cls = k < pos.cur ? 'past' : k === pos.cur ? 'cur' : '';
         const dn = (it.key === 'morning' && lg.morning) || (it.key === 'evening' && lg.evening) || (it.key === 'train' && lg.done);
         return `<li class="${cls} ${dn ? 'done' : ''}"><span class="t">${fmt(it.t)}</span><span class="dot"></span><div><div class="tt">${esc(it.tt)}</div><div class="td">${esc(it.td)}</div></div></li>`;
       }).join('')}</ul>
-      <p class="muted" style="margin-top:8px">学习时每坐 50 分钟，起来做 1–2 分钟久坐打断。</p></section>`;
+      <p class="muted" style="margin-top:8px">时间是建议，条件允许就照着做；学习时打开“学习”，到点提醒你站起来。</p></section>`;
 
   const checks = `<section class="sheet"><h2>打卡</h2>
       ${chk('morning', '早晨激活', '10 分钟', lg.morning)}
       ${chk('evening', '睡前拉伸', '10–15 分钟', lg.evening)}
-      <div class="check"><span class="lab">昨晚睡了<small>小时，目标 8</small></span><input class="num-in" type="number" step="0.5" min="0" max="14" inputmode="decimal" data-bind="sleep" value="${lg.sleep ?? ''}"></div>
+      <div class="check"><span class="lab">喝水<small>${((lg.water || 0) / 1000).toFixed(2)} / ${(waterGoal(s) / 1000).toFixed(1)} L</small></span><div class="row"><button class="btn ghost small" data-act="waterUndo">−250</button><button class="btn ghost small" data-act="waterAdd" data-ml="250">+250</button><button class="btn ghost small" data-act="waterAdd" data-ml="500">+500</button></div></div>
+      <div class="check"><span class="lab">昨晚睡了<small>小时，目标 8；睡前点“去睡了”会自动算</small></span><input class="num-in" type="number" step="0.5" min="0" max="14" inputmode="decimal" data-bind="sleep" value="${lg.sleep ?? ''}"></div>
       <div class="check"><span class="lab">蛋白质<small>克，目标 120–140</small></span><button class="btn ghost small" data-act="tab" data-tab="food">${lg.protein || 0} g 去记录</button></div>
     </section>`;
 
@@ -287,7 +294,7 @@ function pageToday(b) {
       ${i >= 0 && i < total ? `<div class="progress"><i style="width:${pct}%"></i></div>` : ''}
       ${ms ? `<div class="milestone">${ms.day - i} 天后：${ms.name}</div>` : ''}
     </header>
-    ${nowCard}${typeCard}${tlHtml}${checks}${goals}`;
+    ${isToday ? tiles() : ''}${nowCard}${isToday && [0, 1].includes(parse(s).getDay()) && dayIdx(s) >= 7 ? reviewCard(parse(s).getDay() === 0 ? mondayOf(s) : addDays(mondayOf(s), -7), parse(s).getDay() === 0 ? '这周回顾' : '上周回顾') : ''}${typeCard}${tlHtml}${checks}${goals}`;
 }
 function chk(key, lab, sub, on) {
   return `<div class="check"><button class="box ${on ? 'on' : ''}" data-act="toggle" data-key="${key}" aria-label="${lab}" aria-pressed="${!!on}"></button><span class="lab">${lab}<small>${sub}</small></span></div>`;
@@ -318,9 +325,13 @@ function pageTrain() {
   if (isDeload(i)) flags.push('<span class="flag warn">减量周：组数减半，不做到力竭</span>');
   const testDay = PLAN.tests.find(t => t.day === i || (t.day === 0 && i <= 1));
   if (testDay) flags.push(`<span class="flag go">今天有${testDay.name}，在“记录 → 测试”里填</span>`);
+  const dis = activeDiscomfort();
+  dis.forEach(d => flags.push(`<span class="flag warn">${d.part}不适：${esc(DISCOMFORT_ADVICE[d.part])}</span>`));
   return `<div class="page-title">训练</div>
     <section class="sheet sess-head"><div class="kind">${sess.name}</div><div class="sub">${esc(sess.full)}，约 ${sess.mins} 分钟 · ${cnDate(s)}</div>${flags.join('')}
       <details class="how"><summary>热身 10 分钟</summary><ul class="plain">${WARMUP.map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>
+      ${s === today() && !lg.done ? '<button class="btn go block" style="margin-top:12px" data-act="guideStart">开始引导训练</button><p class="muted" style="margin-top:6px">一屏一个动作，做完一组自动开始组间计时，屏幕保持常亮。也可以在下面的列表里自己记。</p>' : ''}
+      <button class="btn ghost small" style="margin-top:10px" data-act="discomfortOpen">身体不适</button>
     </section>
     <section class="sheet">${items.map(it => exBlock(it, s)).join('')}</section>
     <section class="sheet">
@@ -334,7 +345,8 @@ function exBlock(it, s) {
   const unit = (step && step.unit) || E.unit || '';
   const reps = rec.reps || [];
   const bubbles = []; for (let k = 0; k < Math.max(it.sets, reps.length); k++) {
-    const v = reps[k]; bubbles.push(`<button class="set ${v != null ? 'on' : ''}" data-act="set" data-key="${it.key}" data-ex="${it.ex}" data-k="${k}" aria-label="第 ${k + 1} 组">${v != null ? v : k + 1}</button>`);
+    const v = reps[k]; const act = v == null && unit === '秒' ? 'sw' : 'set';
+    bubbles.push(`<button class="set ${v != null ? 'on' : ''}" data-act="${act}" data-key="${it.key}" data-ex="${it.ex}" data-k="${k}" aria-label="第 ${k + 1} 组">${v != null ? v + (unit === '秒' ? '″' : '') : k + 1}</button>`);
   }
   let title = E.name, lvlRow = '';
   if (ladder) {
@@ -349,7 +361,7 @@ function exBlock(it, s) {
   if (it.ex === 'neck' && neckGateOpen()) {
     up = `<div class="upgrade">已到第 ${lvlOf('neck') + 2} 级最早开始的日子。练的时候和第二天都不疼、左转没有更差，才升。<button class="btn go small" data-act="lvlUp" data-ex="neck">升级</button></div>`;
   }
-  const howTxt = [step && step.how, it.alt, E.how, E.cue].filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('');
+  const howTxt = DETAIL[it.ex] ? '' : [step && step.how, it.alt, E.how, E.cue].filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('');
   const prev = lastRecord(it.key, s);
   const upStd = step && step.up ? `升级标准：${step.up[0]} 组 × ${step.up[1]}${unit || ''}${step.side ? '（每侧）' : ''}` : '';
   return `<div class="ex"><div class="ex-title">${esc(title)}</div>${lvlRow}
@@ -358,7 +370,7 @@ function exBlock(it, s) {
     ${it.ex === 'neck' ? `<div class="sets"><button class="set ${reps.length ? 'on' : ''}" data-act="neckDone" data-key="${it.key}">${reps.length ? '✓' : '做完'}</button></div>` : ''}
     ${prev ? `<div class="last">上次：${prev}</div>` : ''}
     ${up}
-    ${howTxt || upStd ? `<details class="how"><summary>怎么做${upStd ? '、升级标准' : ''}</summary>${howTxt}${upStd ? `<p class="muted">${upStd}</p>` : ''}</details>` : ''}
+    ${DETAIL[it.ex] ? `<p class="d-key small">${esc(DETAIL[it.ex].key)}</p>${detailHtml(it, false)}` : howTxt || upStd ? `<details class="how"><summary>怎么做${upStd ? '、升级标准' : ''}</summary>${howTxt}${upStd ? `<p class="muted">${upStd}</p>` : ''}</details>` : ''}
   </div>`;
 }
 function lastRecord(key, s) {
@@ -382,6 +394,10 @@ function pageFood() {
       <div class="row" style="margin-top:10px"><input class="num-in" style="width:96px" type="number" inputmode="numeric" id="protIn" placeholder="克数"><button class="btn ghost small" data-act="protAdd">加上</button><button class="btn ghost small" data-act="protReset">清零</button></div>
       ${p < 100 && nowMins() > 1200 ? '<p class="muted">今天差得有点多，可以睡前多喝一杯牛奶，或者冲一勺蛋白粉。</p>' : ''}
     </section>
+    <section class="sheet"><div class="spread"><h2 style="margin:0">喝水</h2><span class="muted">目标 ${(waterGoal(s) / 1000).toFixed(1)} L</span></div>
+      <div class="spread" style="margin-top:8px"><span style="font-size:34px;font-weight:800;font-variant-numeric:tabular-nums">${((lg.water || 0) / 1000).toFixed(2)}<small style="font-size:15px;font-weight:600"> L</small></span></div>
+      <div class="meter"><i style="width:${Math.min(100, (lg.water || 0) / waterGoal(s) * 100)}%"></i></div>
+      <div class="quick"><button class="chip" data-act="waterAdd" data-ml="250">一杯 +250 ml</button><button class="chip" data-act="waterAdd" data-ml="500">一瓶 +500 ml</button><button class="chip" data-act="waterUndo">撤销 250 ml</button></div></section>
     <section class="sheet"><h2>今天吃什么</h2><p class="muted">${isTrainType(type) ? typeName(type) + '日' : '休息日'}的菜单，约 ${kcal} 千卡${cut ? '（显线期）' : ''}。${adj}</p>
       ${[['早餐', meal.b], ['午餐', meal.l], ['训练前', meal.s], ['晚餐', meal.d], ['睡前', meal.n]].map(([k, v]) => `<div class="meal"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>`).join('')}
       ${cut ? '<p class="muted">显线期：晚餐主食减半，训练前加餐只保留香蕉，肉蛋奶不减。</p>' : ''}
@@ -410,7 +426,7 @@ function weekStats(mon) {
 function recWeek() {
   const mon = mondayOf(today()); const w = S.weekly[mon] || {}; const st = weekStats(mon);
   const sc = (k, n) => `<div class="field"><label>${n}</label><div class="seg">${[...Array(10)].map((_, j) => `<button class="chip ${+w[k] === j + 1 ? 'on' : ''}" style="padding:4px 9px" data-act="score" data-k="${k}" data-v="${j + 1}">${j + 1}</button>`).join('')}</div></div>`;
-  return `<section class="sheet"><h2>这周（${shortDate(mon)} 起）</h2>
+  return `${reviewCard(mon, '本周回顾')}<section class="sheet"><h2>这周（${shortDate(mon)} 起）</h2>
       <div class="goal"><span>主训练</span><span class="gv">${st.train} / 5</span></div>
       <div class="goal"><span>娱乐局</span><span class="gv">${st.ball} 次</span></div>
       <div class="goal"><span>平均睡眠</span><span class="gv">${st.sleep != null ? st.sleep.toFixed(1) + ' 小时' : '—'}</span></div>
@@ -516,12 +532,30 @@ function planSet() {
       <div class="field"><label>训练开始</label><input type="time" data-binds="train" value="${st.train}"></div>
       <div class="field"><label>睡觉</label><input type="time" data-binds="sleep" value="${st.sleep}"></div>
       <div class="field"><label>计划开始日</label><input type="date" data-binds="start" value="${st.start}"></div></section>
+    <section class="sheet"><h2>提醒</h2><p class="muted">${N.isNative ? '每天到点发通知，锁屏也能收到。' : '装成安卓应用后才会发通知。'}</p>
+      ${[['morning', '早晨激活', st.wake + ' 后 5 分钟'], ['train', '训练时间', st.train], ['stretch', '睡前拉伸', '睡觉前 30 分钟'], ['bed', '上床', st.sleep]].map(([k, n, t]) => `<div class="check"><button class="box ${st.reminders[k] ? 'on' : ''}" data-act="remind" data-k="${k}" aria-pressed="${!!st.reminders[k]}" aria-label="${n}"></button><span class="lab">${n}<small>${t}</small></span></div>`).join('')}
+      <button class="btn ghost small" style="margin-top:8px" data-act="alarmSet">在手机闹钟里设 ${st.wake} 起床闹钟</button>
+      <p class="muted">改了起床时间后再点一次，并把旧闹钟在手机闹钟里删掉。</p>
+      <h3>学习模式</h3><p class="muted">每 ${st.studyMin} 分钟提醒，休息 ${st.breakMin} 分钟。在“学习”页里可以改。</p></section>
     <section class="sheet"><h2>看看不同时段的样子</h2><div class="row wrap">${BANDS.map(b => `<button class="chip ${S.previewBand === b.id ? 'on' : ''}" data-act="preview" data-b="${b.id}">${b.name}</button>`).join('')}
       <button class="chip ${!S.previewBand ? 'on' : ''}" data-act="preview" data-b="">跟随时间</button></div></section>
     <section class="sheet"><h2>数据</h2><p class="muted">数据存在这台设备上。换设备或清理之前先导出备份。</p>
       <div class="row wrap"><button class="btn ghost small" data-act="export">导出备份</button><label class="btn ghost small" style="display:inline-block">导入备份<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
-      <h3>同步到电脑</h3><p class="muted">安卓版装好后在这里填 GitHub 令牌，打卡会自动同步到私有仓库，电脑上的统计页就能看到。</p></section>
-    <section class="sheet"><p class="muted">Fortis ${APP_VERSION}</p></section>`;
+      <h3>同步到电脑</h3><p class="muted">填一个只能访问 fortis-data 仓库的 GitHub 令牌，打卡后会自动同步，电脑上的统计页就能看到。令牌只存在这台手机上。</p>
+      <div class="field"><label>令牌</label><input type="password" autocomplete="off" data-binds="syncToken" value="${st.syncToken ? '••••••••' : ''}" placeholder="github_pat_…"></div>
+      <div class="row wrap"><button class="btn ghost small" data-act="syncNow">现在同步</button><span class="muted">${S.lastSync ? '上次同步 ' + new Date(S.lastSync).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '还没同步过'}</span></div></section>
+    <section class="sheet"><h2>版本</h2><p class="muted">Fortis ${APP_VERSION}${N.isNative ? '' : '（浏览器预览）'}</p>
+      ${N.isNative ? '<div class="row wrap"><button class="btn ghost small" data-act="updateCheck">检查更新</button><button class="btn ghost small" data-act="resetBundle">退回安装包版本</button></div>' : ''}</section>`;
+}
+
+function recordSet(s, key, ex, k, v) {
+  const l = logOf(s, true); const E = EX[ex];
+  const rec = l.sets[key] || (l.sets[key] = { lvl: E.ladder ? lvlOf(ex) : null, reps: [] });
+  if (E.ladder) rec.lvl = lvlOf(ex);
+  if (v != null) rec.reps[k] = v; else rec.reps.splice(k, 1);
+  rec.reps = rec.reps.filter(x => x != null);
+  if (!l.type) l.type = typeOf(s);
+  save();
 }
 
 /* ---------- 浮层：记次数、计时 ---------- */
@@ -544,6 +578,8 @@ function drawModal() {
         ${quick.map(q => `<button class="${q === modal.v ? 'sel' : ''}" data-act="padSet" data-v="${q}">${q}</button>`).join('')}</div>
       <div class="row"><button class="btn ghost" data-act="padClear" style="flex:1">清除这组</button><button class="btn go" data-act="padSave" style="flex:2">记下</button></div>
     </div></div>`;
+  } else if (modal.kind === 'sw') { root.innerHTML = swHtml();
+  } else if (modal.kind === 'discomfort') { root.innerHTML = discomfortHtml();
   } else if (modal.kind === 'export') {
     root.innerHTML = `<div class="overlay" data-act="closeModal"><div class="panel" data-stop>
       <div class="spread"><b>备份数据</b><button class="btn ghost small" data-act="closeModal">关闭</button></div>
@@ -579,7 +615,7 @@ function beep() {
   try { navigator.vibrate && navigator.vibrate([300, 120, 300]); } catch (e) {}
   try { const a = new (window.AudioContext || window.webkitAudioContext)(); const o = a.createOscillator(); const g = a.createGain();
     o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.value = .15; o.start(); setTimeout(() => { o.stop(); a.close(); }, 450); } catch (e) {}
-  if (window.FortisNative && window.FortisNative.timerDone) window.FortisNative.timerDone();
+  N.buzz(500);
 }
 let toastT = null;
 function toast(msg) {
@@ -603,21 +639,14 @@ document.addEventListener('click', e => {
     case 'set': openPad(el.dataset.key, el.dataset.ex, +el.dataset.k); break;
     case 'padD': modal.v = Math.max(0, modal.v + +el.dataset.d); drawModal(); break;
     case 'padSet': modal.v = +el.dataset.v; drawModal(); break;
-    case 'padSave': case 'padClear': {
-      const l = logOf(s, true); const E = EX[modal.ex];
-      const rec = l.sets[modal.key] || (l.sets[modal.key] = { lvl: E.ladder ? lvlOf(modal.ex) : null, reps: [] });
-      if (E.ladder) rec.lvl = lvlOf(modal.ex);
-      if (a === 'padSave') rec.reps[modal.k] = modal.v; else rec.reps.splice(modal.k, 1);
-      rec.reps = rec.reps.filter(x => x != null);
-      if (!l.type) l.type = typeOf(s);
-      save(); modal = null; drawModal(); render(); break; }
+    case 'padSave': case 'padClear': recordSet(s, modal.key, modal.ex, modal.k, a === 'padSave' ? modal.v : null); modal = null; drawModal(); render(); break;
     case 'neckDone': { const l = logOf(s, true); const rec = l.sets[el.dataset.key] || (l.sets[el.dataset.key] = { lvl: lvlOf('neck'), reps: [] });
       rec.reps = rec.reps.length ? [] : [1]; rec.lvl = lvlOf('neck'); save(); render(); break; }
     case 'closeModal': modal = null; drawModal(); break;
     case 'timer': startTimer(+el.dataset.sec); break;
     case 'tAdd': modal.end += +el.dataset.d * 1000; modal.fired = false; break;
-    case 'lvl': { const E = EX[el.dataset.ex]; const n = lvlOf(el.dataset.ex) + +el.dataset.d; if (n >= 0 && n < E.ladder.length) { S.levels[el.dataset.ex] = n; save(); render(); toast(`${E.name}：${E.ladder[n].n}`); } break; }
-    case 'lvlUp': { const ex = el.dataset.ex; S.levels[ex] = ex === 'neck' ? lvlOf('neck') + 1 : nextLevel(ex); save(); render(); toast(`升级了：${EX[ex].ladder[S.levels[ex]].n}`); break; }
+    case 'lvl': { const E = EX[el.dataset.ex]; const n = lvlOf(el.dataset.ex) + +el.dataset.d; if (n >= 0 && n < E.ladder.length) { S.levels[el.dataset.ex] = n; S.levelHistory.push({ ex: el.dataset.ex, lvl: n, date: today(), up: +el.dataset.d > 0 }); save(); render(); toast(`${E.name}：${E.ladder[n].n}`); } break; }
+    case 'lvlUp': { const ex = el.dataset.ex; S.levels[ex] = ex === 'neck' ? lvlOf('neck') + 1 : nextLevel(ex); S.levelHistory.push({ ex, lvl: S.levels[ex], date: today(), up: true }); save(); render(); toast(`升级了：${EX[ex].ladder[S.levels[ex]].n}`); break; }
     case 'finish': { const l = logOf(s, true); l.type = typeOf(s); l.done = true; save(); render(); toast('练完了，记得吃晚饭、补蛋白质'); break; }
     case 'undoDone': { const l = logOf(s, true); l.done = false; save(); render(); break; }
     case 'prot': { const l = logOf(s, true); l.protein = (l.protein || 0) + +el.dataset.g; save(); render(); break; }
@@ -637,12 +666,14 @@ document.addEventListener('change', e => {
   if (el.dataset.bind) { const l = logOf(s, true); l[el.dataset.bind] = el.value === '' ? null : +el.value; save(); }
   else if (el.dataset.bindw) { const mon = mondayOf(today()); const w = S.weekly[mon] || (S.weekly[mon] = {}); w[el.dataset.bindw] = el.dataset.bindw === 'note' ? el.value : (el.value === '' ? null : +el.value); save(); }
   else if (el.dataset.bindt) { const d = +el.dataset.day; const t = S.tests[d] || (S.tests[d] = {}); t[el.dataset.bindt] = el.dataset.bindt === 'neckTurn' ? el.value : (el.value === '' ? null : +el.value); save(); }
-  else if (el.dataset.binds) { if (el.value) { S.settings[el.dataset.binds] = el.value; save(); render(); toast('已保存'); if (window.FortisNative && window.FortisNative.reschedule) window.FortisNative.reschedule(S); } }
+  else if (el.dataset.binds) {
+    if (el.dataset.binds === 'syncToken') { if (el.value && !/^•+$/.test(el.value)) { S.settings.syncToken = el.value.trim(); save(); toast('令牌已保存'); render(); } else if (!el.value) { S.settings.syncToken = ''; save(); render(); } return; }
+    if (el.value) { S.settings[el.dataset.binds] = el.value; save(); render(); toast('已保存'); N.scheduleDaily(S.settings); } }
   else if (el.id === 'importFile' && el.files[0]) importData(el.files[0]);
 });
 function exportData() {
   const txt = JSON.stringify(S); const name = `fortis-backup-${today()}.json`;
-  if (window.FortisNative && window.FortisNative.exportFile) return window.FortisNative.exportFile(name, txt);
+  if (N.isNative) { N.exportFile(name, txt).catch(() => { modal = { kind: 'export', txt }; drawModal(); }); return; }
   modal = { kind: 'export', txt }; drawModal();
 }
 function importData(file) {
@@ -653,12 +684,31 @@ function importData(file) {
 }
 
 /* ---------- 启动 ---------- */
-function boot() {
+let widgetT = null;
+function scheduleWidget() { if (!N.isNative) return; clearTimeout(widgetT); widgetT = setTimeout(() => { try { N.widget(widgetInfo()); } catch (e) {} }, 800); }
+function swTick() {
+  if (!modal || modal.kind !== 'sw' || !modal.running) return;
+  const sec = Math.floor((Date.now() - modal.t0) / 1000); const c = $('#swClock'); if (c) c.firstChild.textContent = sec;
+  const it = { ex: modal.ex, reps: '' }; const tgt = targetSeconds(it); if (tgt && sec === tgt && !modal.hit) { modal.hit = true; beep(); }
+}
+async function boot() {
+  let fresh = false; try { fresh = !localStorage.getItem(KEY); } catch (e) {}
+  if (fresh) { const r = await N.restore(); if (r) { S = migrate(r); } }
   $('#nav').innerHTML = `<div class="nav-in">${[['today', '今天', I.sun], ['train', '训练', I.dumb], ['food', '饮食', I.bowl], ['rec', '记录', I.chart], ['plan', '计划', I.map]]
     .map(([k, n, ic]) => `<button data-act="tab" data-tab="${k}">${ic}<span>${n}</span></button>`).join('')}</div>`;
+  if (S.study && S.study.running) V.mode = 'study';
   render();
-  setInterval(() => { if (!modal && V.tab === 'today' && !document.activeElement.matches('input,textarea')) render(); else applyTheme(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !modal) render(); });
+  setInterval(() => { studyTick(); guideTick(); followTick(); swTick(); }, 250);
+  setInterval(() => { if (!modal && !V.mode && V.tab === 'today' && !document.activeElement.matches('input,textarea')) render(); else applyTheme(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !modal && !V.mode) render(); });
+  if (N.isNative) {
+    const r = await N.bootOk(); if (r && r.rolledBack) toast('上次的更新没能正常启动，已退回之前的版本');
+    N.scheduleDaily(S.settings); scheduleWidget();
+    setTimeout(() => N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，下次打开生效`)), 4000);
+    N.onResume(() => { if (!modal) render(); scheduleWidget(); });
+    N.onPause(() => { if (S.settings.syncToken) N.syncNow(S).then(r => { if (r.ok) { S.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } }); });
+    N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today') { V.tab = 'today'; render(); } });
+  }
 }
 window.Fortis = { get state() { return S; }, set state(v) { S = migrate(v); save(); render(); }, render, suggest, timeline, typeOf, upgradeReady, version: APP_VERSION };
 boot();

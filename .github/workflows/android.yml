@@ -37,9 +37,10 @@ jobs:
       - name: Build APK
         working-directory: android
         env:
-          FORTIS_KEYSTORE_PASS: ${{ secrets.FORTIS_KEYSTORE_PASS }}
-          FORTIS_KEY_ALIAS: ${{ secrets.FORTIS_KEY_ALIAS }}
-          FORTIS_KEY_PASS: ${{ secrets.FORTIS_KEY_PASS }}
+          # 签名文件本身放在仓库机密里；它的口令不单独保密
+          FORTIS_KEYSTORE_PASS: fortis-release
+          FORTIS_KEY_ALIAS: fortis
+          FORTIS_KEY_PASS: fortis-release
         run: |
           chmod +x gradlew
           if [ -n "$FORTIS_KEYSTORE" ]; then ./gradlew assembleRelease --no-daemon; cp app/build/outputs/apk/release/app-release.apk ../Fortis.apk

@@ -260,7 +260,7 @@ const BANDS = [
   { id: 'zaoshang', name: '早上', from: 390, to: 540, sky: ['#9fd6f4', '#ffd9b0', '#ffc59a'], sun: '#ff9f43', dark: false,
     hello: '早上好，先喝一杯水，再做早晨激活。' },
   { id: 'shangwu', name: '上午', from: 540, to: 690, sky: ['#4ea8ee', '#8fcdf8', '#dff3ff'], sun: '#ffcf33', dark: false,
-    hello: '上午专心做事，每坐 50 分钟起来动一动。' },
+    hello: '上午专心做事，记得起来动一动。' },
   { id: 'zhongwu', name: '中午', from: 690, to: 780, sky: ['#2f97f2', '#72c0fb', '#d3eeff'], sun: '#ffe14d', dark: false,
     hello: '午饭吃够蛋白质，下午才有力气练。' },
   { id: 'xiawu', name: '下午', from: 780, to: 990, sky: ['#4b98dc', '#8fc5ec', '#f6efd2'], sun: '#ffc23a', dark: false,

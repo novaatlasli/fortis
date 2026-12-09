@@ -189,3 +189,31 @@ body.dark .toast { background: #fff; color: #121a36; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 .bg { position: fixed; inset: 0; z-index: -1; background: linear-gradient(180deg, var(--sky1) 0%, var(--sky2) 48%, var(--sky3) 100%); transition: background .8s; }
+
+/* 首页分区 */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.tile { border: 0; text-align: left; background: var(--sheet); border-radius: 20px; padding: 16px 14px 14px; min-height: 92px; display: flex; flex-direction: column; justify-content: space-between;
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 10px 30px rgba(10, 20, 50, .08); color: var(--ink); }
+.tile:active { transform: scale(.98); }
+.tile-t { font-size: 21px; font-weight: 800; letter-spacing: .5px; }
+.tile-s { font-size: 13px; color: var(--ink2); margin-top: 8px; }
+.tile.wide { width: 100%; margin-top: 10px; min-height: 76px; background: var(--sheet2); border: 1px solid var(--line); box-shadow: none; }
+/* 全屏模式 */
+.mode-top { display: flex; align-items: center; justify-content: space-between; color: var(--head); font-weight: 800; font-size: 17px; margin: 4px 0 14px; }
+.center { text-align: center; }
+.center .field { text-align: left; }
+.ring { position: relative; width: 180px; height: 180px; margin: 8px auto 0; }
+.ring-l { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--ink2); padding: 0 34px; text-align: center; }
+.ring-l b { display: block; font-size: 26px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.g-prog { font-size: 13px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.g-name { font-size: 28px; font-weight: 800; line-height: 1.2; margin: 4px 0 2px; }
+.g-lvl { font-weight: 700; color: var(--ink2); }
+.g-target { font-size: 14px; color: var(--ink2); margin-top: 2px; }
+.num { font-variant-numeric: tabular-nums; min-width: 64px; text-align: center; }
+.advice { background: var(--warn-bg); color: var(--warn); padding: 10px 12px; border-radius: 12px; font-size: 14px; font-weight: 600; }
+details.detail h4 { margin: 12px 0 4px; font-size: 14px; }
+details.detail ol.plain { padding-left: 22px; color: var(--ink2); }
+.d-key { color: var(--ink); font-weight: 600; }
+.d-key.small { font-size: 13.5px; margin-top: 6px; color: var(--ink2); font-weight: 500; }
+.btn[disabled] { opacity: .4; }
+.field label { flex: none; white-space: nowrap; }

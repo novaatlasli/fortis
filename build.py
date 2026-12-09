@@ -9,6 +9,14 @@ html=f'''<!DOCTYPE html>
 <style>{(src/'style.css').read_text()}</style></head>
 <body><div class="bg" aria-hidden="true"></div><main class="app" id="main"></main><nav class="nav" id="nav" aria-label="主导航"></nav><div id="modal"></div>
 <script>{(src/'data.js').read_text()}
-{(src/'app.js').read_text()}</script></body></html>'''
-out=pathlib.Path(__file__).parent/'dist'/'index.html'
-out.write_text(html); print(out, len(html))
+{(src/'detail.js').read_text()}
+{(src/'native.js').read_text()}
+{(src/'app.js').read_text()}
+{(src/'modes.js').read_text()}</script></body></html>'''
+import re, json
+ver=re.search(r"APP_VERSION = '([\d.]+)'", (src/'app.js').read_text()).group(1)
+html=html.replace('<!DOCTYPE html>', f'<!DOCTYPE html>\n<!-- FORTIS_BUNDLE {ver} -->', 1)
+d=pathlib.Path(__file__).parent/'dist'; d.mkdir(exist_ok=True)
+(d/'index.html').write_text(html)
+(d/'version.json').write_text(json.dumps({'version': ver, 'minShell': '0.2.0'}))
+print(ver, len(html))
