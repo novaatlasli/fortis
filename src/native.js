@@ -108,5 +108,5 @@ const N = (() => {
   function onBack(fn) { const a = P('App'); if (a) a.addListener('backButton', fn); }
   function exitApp() { const a = P('App'); if (a) a.exitApp(); }
 
-  return { isNative, restore, persist, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, syncNow, syncSoon, exportFile, onResume, onPause, onBack, exitApp, permission };
+  return { P, isNative, restore, persist, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, syncNow, syncSoon, exportFile, onResume, onPause, onBack, exitApp, permission };
 })();

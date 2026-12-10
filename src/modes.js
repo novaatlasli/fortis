@@ -54,7 +54,7 @@ function tiles() {
     ${T('studyOpen', '学习', st && st.running ? `专注中 ${studyElapsedText()}` : `每 ${S.settings.studyMin} 分钟提醒站起来`)}
     ${T('trainOpen', '锻炼', isTrainType(type) ? (lg.done ? `${typeName(type)} 已完成` : `今天：${typeName(type)}`) : typeName(type) || '还没开始')}
     ${T('followPick', '跟练', `${lg.morning ? '激活 ✓' : '早晨激活'}　${lg.evening ? '拉伸 ✓' : '睡前拉伸'}`)}
-    ${T('waterAdd', '喝水 +250', `${(water / 1000).toFixed(water % 1000 ? 2 : 1)} / ${(wGoal / 1000).toFixed(1)} L`, ' data-ml="250"')}
+    ${T('waterAdd', '喝水 +250', `${(water / 1000).toFixed(water % 1000 ? 2 : 1)} / ${(wGoal / 1000).toFixed(1)} L · 长按选量`, ' data-ml="250" data-hold="water"')}
   </section>${sleepBtn ? `<div style="margin:-4px 0 14px">${sleepBtn}</div>` : ''}`;
 }
 function waterGoal(s) { return (S.logs[s] && S.logs[s].type === 'ball') ? 3750 : 2750; }
@@ -353,10 +353,10 @@ function reviewCard(mon, title) {
 /* 小组件内容 */
 function widgetInfo() {
   const s = today(); const i = dayIdx(s); const type = typeOf(s); const lg = S.logs[s] || {}; const ph = phaseOf(i);
-  const tl = timeline(s); const pos = nowOnTimeline(tl); const nx = pos.night ? tl.items[0] : tl.items[pos.cur + 1];
+  const tl = dayTimeline(s); const pos = nowOnTimeline(tl); const nx = pos.night ? tl.items[0] : tl.items[pos.cur + 1];
   return { day: i >= 0 ? `第 ${i + 1} 天 · ${ph ? ph.name : ''}` : 'Fortis',
     title: isTrainType(type) ? (lg.done ? `${typeName(type)} 已完成` : `今天练${typeName(type)}`) : typeName(type) || '休息',
-    sub: `蛋白质 ${lg.protein || 0} g　喝水 ${((lg.water || 0) / 1000).toFixed(1)} L`,
+    sub: `${kcalOf(lg) ? kcalOf(lg) + ' 千卡　' : ''}蛋白质 ${protOf(lg)} g　喝水 ${((lg.water || 0) / 1000).toFixed(1)} L`,
     next: nx ? `${fmt(nx.t)} ${nx.tt}` : '' };
 }
 
@@ -369,8 +369,8 @@ document.addEventListener('click', e => {
     case 'studyOpen': V.mode = 'study'; render(); break;
     case 'trainOpen': V.tab = 'train'; V.mode = null; render(); window.scrollTo(0, 0); break;
     case 'followPick': V.mode = 'followPick'; render(); break;
-    case 'waterAdd': { const l = logOf(today(), true); l.water = (l.water || 0) + (+el.dataset.ml || 250); save(); render(); toast(`喝水 +${el.dataset.ml || 250} ml`); break; }
-    case 'waterUndo': { const l = logOf(today(), true); l.water = Math.max(0, (l.water || 0) - 250); save(); render(); break; }
+    case 'waterAdd': addWater(+el.dataset.ml || 250); render(); break;
+    case 'waterUndo': addWater(-250); render(); break;
     case 'goSleep': S.sleepStart = Date.now(); save(); render(); toast('晚安，起床后点“起床了”'); break;
     case 'wakeUp': { const h = Math.round((Date.now() - S.sleepStart) / 360000) / 10; if (h > 0.5 && h < 16) { const l = logOf(today(), true); l.sleep = h; } S.sleepStart = null; save(); render(); toast(`睡了 ${h} 小时`); break; }
     case 'modeClose': if (V.mode === 'guide' || V.mode === 'follow') N.keepAwake(false); V.mode = V.mode === 'follow' ? 'followPick' : null; if (V.mode === 'followPick' && F && F.i >= F.steps.length) V.mode = null; F = null; if (!V.mode) G = null; render(); break;

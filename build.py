@@ -12,7 +12,10 @@ html=f'''<!DOCTYPE html>
 {(src/'detail.js').read_text()}
 {(src/'native.js').read_text()}
 {(src/'app.js').read_text()}
-{(src/'modes.js').read_text()}</script></body></html>'''
+{(src/'modes.js').read_text()}
+{(src/'food.js').read_text()}
+{(src/'secretary.js').read_text()}
+boot();</script></body></html>'''
 import re, json
 ver=re.search(r"APP_VERSION = '([\d.]+)'", (src/'app.js').read_text()).group(1)
 html=html.replace('<!DOCTYPE html>', f'<!DOCTYPE html>\n<!-- FORTIS_BUNDLE {ver} -->', 1)

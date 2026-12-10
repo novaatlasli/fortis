@@ -1,5 +1,5 @@
 // Fortis app
-const APP_VERSION = '0.2.2';
+const APP_VERSION = '0.3.0';
 const KEY = 'fortis.v1';
 
 /* ---------- 存储 ---------- */
@@ -140,24 +140,24 @@ function timeline(s) {
   const st = S.settings; const W = mins(st.wake); let Sl = mins(st.sleep); if (Sl <= W) Sl += 1440;
   const T = mins(st.train); const type = typeOf(s); const meal = mealFor(s);
   const isMon = parse(s).getDay() === 1; const items = [];
-  items.push({ t: W, tt: '起床', td: '喝 300–500 ml 温水，拉开窗帘见光' + (isMon ? '；空腹称体重、量腰围' : '') });
-  items.push({ t: W + 5, tt: '早晨激活 10 分钟', td: '颈部活动度、猫牛式、髋屈肌拉伸、臀桥、开书', key: 'morning' });
-  items.push({ t: W + 30, tt: '早餐', td: meal.b });
+  items.push({ id: 'wake', t: W, tt: '起床', td: '喝 300–500 ml 温水，拉开窗帘见光' + (isMon ? '；空腹称体重、量腰围' : '') });
+  items.push({ id: 'morning', t: W + 5, tt: '早晨激活 10 分钟', td: '颈部活动度、猫牛式、髋屈肌拉伸、臀桥、开书', key: 'morning' });
+  items.push({ id: 'breakfast', t: W + 30, tt: '早餐', td: meal.b });
   const L = Math.max(720, W + 240);
-  items.push({ t: L, tt: '午餐', td: meal.l });
-  if (L + 40 < 900) items.push({ t: L + 40, tt: '午睡（可选）', td: '不超过 30 分钟，15:00 以后不睡' });
+  items.push({ id: 'lunch', t: L, tt: '午餐', td: meal.l });
+  if (L + 40 < 900) items.push({ id: 'nap', t: L + 40, tt: '午睡（可选）', td: '不超过 30 分钟，15:00 以后不睡' });
   if (isTrainType(type)) {
     const sess = SESSIONS[type];
-    items.push({ t: T - 60, tt: '训练前加餐', td: meal.s });
-    items.push({ t: T, tt: `主训练：${sess.name}`, td: `约 ${sess.mins} 分钟，先热身 10 分钟`, key: 'train' });
-    items.push({ t: T + sess.mins + 25, tt: '晚餐', td: meal.d });
+    items.push({ id: 'presnack', t: T - 60, tt: '训练前加餐', td: meal.s });
+    items.push({ id: 'train', t: T, tt: `主训练：${sess.name}`, td: `约 ${sess.mins} 分钟，先热身 10 分钟`, key: 'train' });
+    items.push({ id: 'dinner', t: T + sess.mins + 25, tt: '晚餐', td: meal.d });
   } else if (type !== 'pre') {
-    items.push({ t: T, tt: type === 'ball' ? '娱乐局' : '休息', td: type === 'ball' ? '双打、对拉为主，1.5–2 小时就收' : '多走路，6000–8000 步就够' });
-    items.push({ t: Math.max(1095, T + 120), tt: '晚餐', td: meal.d + '；主食少半拳' });
+    items.push({ id: 'train', t: T, tt: type === 'ball' ? '娱乐局' : '休息', td: type === 'ball' ? '双打、对拉为主，1.5–2 小时就收' : '多走路，6000–8000 步就够' });
+    items.push({ id: 'dinner', t: Math.max(1095, T + 120), tt: '晚餐', td: meal.d + '；主食少半拳' });
   }
-  items.push({ t: Sl - 75, tt: '睡前加餐', td: meal.n });
-  items.push({ t: Sl - 30, tt: '睡前拉伸，填打卡', td: '桥、L 形、扭转三项静止，再拉髋和胸', key: 'evening' });
-  items.push({ t: Sl, tt: '上床', td: '手机放到够不着的地方' });
+  items.push({ id: 'nsnack', t: Sl - 75, tt: '睡前加餐', td: meal.n });
+  items.push({ id: 'evening', t: Sl - 30, tt: '睡前拉伸，填打卡', td: '桥、L 形、扭转三项静止，再拉髋和胸', key: 'evening' });
+  items.push({ id: 'bed', t: Sl, tt: '上床', td: '手机放到够不着的地方' });
   items.sort((a, b) => a.t - b.t);
   return { items, W, Sl };
 }
@@ -193,6 +193,7 @@ const I = {
   map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 2.7-1.1V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1.3Z"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3"/></svg>',
   timer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>',
 };
 
@@ -205,7 +206,7 @@ function render() {
   const b = applyTheme();
   if (V.mode) { $('#main').innerHTML = renderMode(b); $('#nav').style.display = 'none'; return; }
   $('#nav').style.display = '';
-  const pages = { today: pageToday, train: pageTrain, food: pageFood, rec: pageRec, plan: pagePlan };
+  const pages = { today: pageToday, agenda: pageAgenda, train: pageTrain, rec: pageRec, plan: pagePlan };
   $('#main').innerHTML = pages[V.tab](b);
   document.querySelectorAll('.nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === V.tab));
 }
@@ -234,7 +235,7 @@ function skyArc() {
 
 function pageToday(b) {
   const s = viewDate(); const i = dayIdx(s); const ph = phaseOf(i); const sg = suggest(s); const type = typeOf(s);
-  const tl = timeline(s); const isToday = s === today(); const pos = isToday ? nowOnTimeline(tl) : { cur: -1 };
+  const tl = dayTimeline(s); const isToday = s === today(); const pos = isToday ? nowOnTimeline(tl) : { cur: -1 };
   const lg = S.logs[s] || {}; const ms = milestones(s)[0];
   const total = PLAN.totalDays; const pct = Math.min(100, Math.max(0, (i + 1) / total * 100));
   let head;
@@ -269,20 +270,18 @@ function pageToday(b) {
     </section>` : '';
 
   const tlHtml = `<section class="sheet"><div class="spread"><h2 style="margin:0">${isToday ? '完美的一天' : cnDate(s)}</h2>
-      <div class="row"><button class="step" data-act="day" data-d="-1" aria-label="前一天">‹</button><button class="step" data-act="day" data-d="1" aria-label="后一天">›</button></div></div>
+      <div class="row"><button class="btn ghost small" data-act="editDay">改日程</button><button class="step" data-act="day" data-d="-1" aria-label="前一天">‹</button><button class="step" data-act="day" data-d="1" aria-label="后一天">›</button></div></div>
       <ul class="tl">${tl.items.map((it, k) => {
         const cls = k < pos.cur ? 'past' : k === pos.cur ? 'cur' : '';
         const dn = (it.key === 'morning' && lg.morning) || (it.key === 'evening' && lg.evening) || (it.key === 'train' && lg.done);
-        return `<li class="${cls} ${dn ? 'done' : ''}"><span class="t">${fmt(it.t)}</span><span class="dot"></span><div><div class="tt">${esc(it.tt)}</div><div class="td">${esc(it.td)}</div></div></li>`;
+        return `<li class="${cls} ${dn ? 'done' : ''} ${it.ev ? 'mine' : ''}"><span class="t">${it.allDay ? '全天' : fmt(it.t)}</span><span class="dot"></span><div><div class="tt">${esc(it.tt)}</div>${it.td ? `<div class="td">${esc(it.td)}</div>` : ''}</div></li>`;
       }).join('')}</ul>
-      <p class="muted" style="margin-top:8px">时间是建议，条件允许就照着做；学习时打开“学习”，到点提醒你站起来。</p></section>`;
+      <p class="muted" style="margin-top:8px">时间是建议。点“改日程”可以插入事项、挪时间、设提醒。</p></section>`;
 
   const checks = `<section class="sheet"><h2>打卡</h2>
       ${chk('morning', '早晨激活', '10 分钟', lg.morning)}
       ${chk('evening', '睡前拉伸', '10–15 分钟', lg.evening)}
-      <div class="check"><span class="lab">喝水<small>${((lg.water || 0) / 1000).toFixed(2)} / ${(waterGoal(s) / 1000).toFixed(1)} L</small></span><div class="row"><button class="btn ghost small" data-act="waterUndo">−250</button><button class="btn ghost small" data-act="waterAdd" data-ml="250">+250</button><button class="btn ghost small" data-act="waterAdd" data-ml="500">+500</button></div></div>
       <div class="check"><span class="lab">昨晚睡了<small>小时，目标 8；睡前点“去睡了”会自动算</small></span><input class="num-in" type="number" step="0.5" min="0" max="14" inputmode="decimal" data-bind="sleep" value="${lg.sleep ?? ''}"></div>
-      <div class="check"><span class="lab">蛋白质<small>克，目标 120–140</small></span><button class="btn ghost small" data-act="tab" data-tab="food">${lg.protein || 0} g 去记录</button></div>
     </section>`;
 
   const goals = goalCard();
@@ -294,7 +293,7 @@ function pageToday(b) {
       ${i >= 0 && i < total ? `<div class="progress"><i style="width:${pct}%"></i></div>` : ''}
       ${ms ? `<div class="milestone">${ms.day - i} 天后：${ms.name}</div>` : ''}
     </header>
-    ${isToday ? tiles() : ''}${nowCard}${isToday && [0, 1].includes(parse(s).getDay()) && dayIdx(s) >= 7 ? reviewCard(parse(s).getDay() === 0 ? mondayOf(s) : addDays(mondayOf(s), -7), parse(s).getDay() === 0 ? '这周回顾' : '上周回顾') : ''}${typeCard}${tlHtml}${checks}${goals}`;
+    ${isToday ? tiles() : ''}${nowCard}${isToday && [0, 1].includes(parse(s).getDay()) && dayIdx(s) >= 7 ? reviewCard(parse(s).getDay() === 0 ? mondayOf(s) : addDays(mondayOf(s), -7), parse(s).getDay() === 0 ? '这周回顾' : '上周回顾') : ''}${typeCard}${foodCard(s)}${tlHtml}${checks}${goals}`;
 }
 function chk(key, lab, sub, on) {
   return `<div class="check"><button class="box ${on ? 'on' : ''}" data-act="toggle" data-key="${key}" aria-label="${lab}" aria-pressed="${!!on}"></button><span class="lab">${lab}<small>${sub}</small></span></div>`;
@@ -381,24 +380,12 @@ function lastRecord(key, s) {
 }
 
 /* 饮食页 */
-function pageFood() {
-  const s = viewDate(); const i = dayIdx(s); const meal = mealFor(s); const lg = S.logs[s] || {};
-  const p = lg.protein || 0; const cut = i >= 124; const type = typeOf(s);
+function planFood() {
+  const s = viewDate(); const i = dayIdx(s); const meal = mealFor(s);
+  const cut = i >= 124; const type = typeOf(s);
   const kcal = cut ? 2300 : 2600;
   const adj = type === 'legs' ? '下肢日：午餐和晚餐主食各多半拳。' : (type === 'rest') ? '休息日：主食各少半拳，蛋白质照常。' : type === 'ball' ? '打了娱乐局，主食不用减。' : '';
-  return `<div class="page-title">饮食</div>
-    <section class="sheet"><div class="spread"><h2 style="margin:0">今天的蛋白质</h2><span class="muted">${cnDate(s)}</span></div>
-      <div class="spread" style="margin-top:8px"><span style="font-size:34px;font-weight:800;font-variant-numeric:tabular-nums">${p}<small style="font-size:15px;font-weight:600"> g</small></span><span class="muted">目标 120–140 g</span></div>
-      <div class="meter"><i style="width:${Math.min(100, p / 130 * 100)}%"></i></div>
-      <div class="quick">${PROTEIN_QUICK.map(q => `<button class="chip" data-act="prot" data-g="${q.g}">${q.n} +${q.g}</button>`).join('')}</div>
-      <div class="row" style="margin-top:10px"><input class="num-in" style="width:96px" type="number" inputmode="numeric" id="protIn" placeholder="克数"><button class="btn ghost small" data-act="protAdd">加上</button><button class="btn ghost small" data-act="protReset">清零</button></div>
-      ${p < 100 && nowMins() > 1200 ? '<p class="muted">今天差得有点多，可以睡前多喝一杯牛奶，或者冲一勺蛋白粉。</p>' : ''}
-    </section>
-    <section class="sheet"><div class="spread"><h2 style="margin:0">喝水</h2><span class="muted">目标 ${(waterGoal(s) / 1000).toFixed(1)} L</span></div>
-      <div class="spread" style="margin-top:8px"><span style="font-size:34px;font-weight:800;font-variant-numeric:tabular-nums">${((lg.water || 0) / 1000).toFixed(2)}<small style="font-size:15px;font-weight:600"> L</small></span></div>
-      <div class="meter"><i style="width:${Math.min(100, (lg.water || 0) / waterGoal(s) * 100)}%"></i></div>
-      <div class="quick"><button class="chip" data-act="waterAdd" data-ml="250">一杯 +250 ml</button><button class="chip" data-act="waterAdd" data-ml="500">一瓶 +500 ml</button><button class="chip" data-act="waterUndo">撤销 250 ml</button></div></section>
-    <section class="sheet"><h2>今天吃什么</h2><p class="muted">${isTrainType(type) ? typeName(type) + '日' : '休息日'}的菜单，约 ${kcal} 千卡${cut ? '（显线期）' : ''}。${adj}</p>
+  return `<section class="sheet"><div class="spread"><h2 style="margin:0">今天吃什么</h2><button class="linkbtn" data-act="tab" data-tab="today">‹ 回去打卡</button></div><p class="muted">${isTrainType(type) ? typeName(type) + '日' : '休息日'}的菜单，约 ${kcal} 千卡${cut ? '（显线期）' : ''}。${adj}</p>
       ${[['早餐', meal.b], ['午餐', meal.l], ['训练前', meal.s], ['晚餐', meal.d], ['睡前', meal.n]].map(([k, v]) => `<div class="meal"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>`).join('')}
       ${cut ? '<p class="muted">显线期：晚餐主食减半，训练前加餐只保留香蕉，肉蛋奶不减。</p>' : ''}
     </section>
@@ -407,19 +394,26 @@ function pageFood() {
       <h3>蛋白粉</h3><p>不会让肌肉长得更快，只是让你更容易吃够。经常不到 120 g 就每天固定加一勺；能吃够就不用买。选分离乳清、正规品牌、最好有第三方检测认证。</p>
       <h3>蛋白质参考</h3><table class="tbl"><tr><th>食物</th><th>分量</th><th>蛋白质</th></tr>${PROTEIN_TABLE.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
       <p class="muted">数值是常见参考值，约数。微波炉不能直接加热带壳的整个鸡蛋。</p>
+    </section>
+    <section class="sheet"><h2>离线食物库</h2><p class="muted">饮食打卡按这里估算：食材每 100 克的热量和蛋白质，加上做法带进来的油。共 ${FOODS.length} 种食材、${DISHES.length} 种成品。</p>
+      <details class="how"><summary>做法怎么算</summary><table class="tbl"><tr><th>做法</th><th>每 100 克多算</th></tr>${METHODS.map(m => `<tr><td>${m.n}</td><td>${m.add} 千卡</td></tr>`).join('')}</table><p class="muted">写了“少油”减半，“很油”加一半。</p></details>
+      <details class="how"><summary>食材（每 100 克）</summary><table class="tbl"><tr><th>食材</th><th>千卡</th><th>蛋白</th><th>小/中/大份</th></tr>${FOODS.map(f => `<tr><td>${f.n}</td><td>${f.k}</td><td>${f.p}</td><td>${f.por.join('/')} g</td></tr>`).join('')}</table></details>
+      <details class="how"><summary>成品（每份）</summary><table class="tbl"><tr><th>名称</th><th>千卡</th><th>蛋白</th></tr>${DISHES.map(f => `<tr><td>${f.n}（${f.u}）</td><td>${f.k}</td><td>${f.p}</td></tr>`).join('')}</table></details>
     </section>`;
 }
 
 /* 记录页 */
+const REC_SUBS = [['week', '本周'], ['chart', '曲线'], ['test', '测试'], ['hist', '历史']];
+const PLAN_SUBS = [['phase', '阶段'], ['food', '饮食'], ['rule', '原则'], ['ex', '动作'], ['special', '特殊情况'], ['set', '设置']];
 function pageRec() {
-  const subs = [['week', '本周'], ['chart', '曲线'], ['test', '测试'], ['hist', '历史']];
+  const subs = REC_SUBS;
   const body = { week: recWeek, chart: recChart, test: recTest, hist: recHist }[V.recSub]();
   return `<div class="page-title">记录</div><div class="tabs-sub">${subs.map(([k, n]) => `<button class="chip ${V.recSub === k ? 'on' : ''}" data-act="recSub" data-k="${k}">${n}</button>`).join('')}</div>${body}`;
 }
 function weekStats(mon) {
   let train = 0, ball = 0, sl = [], pr = [];
   for (let k = 0; k < 7; k++) { const d = addDays(mon, k); const l = S.logs[d]; if (!l) continue;
-    if (doneTrain(d)) train++; if (l.type === 'ball') ball++; if (l.sleep) sl.push(+l.sleep); if (l.protein) pr.push(+l.protein); }
+    if (doneTrain(d)) train++; if (l.type === 'ball') ball++; if (l.sleep) sl.push(+l.sleep); if (protOf(l)) pr.push(protOf(l)); }
   const avg = a => a.length ? (a.reduce((x, y) => x + y, 0) / a.length) : null;
   return { train, ball, sleep: avg(sl), prot: avg(pr) };
 }
@@ -487,14 +481,14 @@ function recHist() {
   const t = today(); const rows = [];
   for (let k = 0; k < 28; k++) { const d = addDays(t, -k); if (dayIdx(d) < 0) break; const l = S.logs[d]; if (!l) continue;
     const ty = l.type || ''; const sets = l.sets ? Object.keys(l.sets).filter(x => (l.sets[x].reps || []).length).length : 0;
-    rows.push(`<tr><td>${shortDate(d)} ${WEEK[parse(d).getDay()]}</td><td>${typeName(ty) || '—'}${l.done ? ' ✓' : ''}</td><td>${sets ? sets + ' 个动作' : ''}</td><td>${l.sleep ? l.sleep + 'h' : ''}${l.protein ? ' ' + l.protein + 'g' : ''}</td></tr>`); }
+    rows.push(`<tr><td>${shortDate(d)} ${WEEK[parse(d).getDay()]}</td><td>${typeName(ty) || '—'}${l.done ? ' ✓' : ''}</td><td>${sets ? sets + ' 个动作' : ''}</td><td>${l.sleep ? l.sleep + 'h' : ''}${protOf(l) ? ' ' + protOf(l) + 'g' : ''}${kcalOf(l) ? ' ' + kcalOf(l) + '千卡' : ''}</td></tr>`); }
   return `<section class="sheet"><h2>最近 4 周</h2>${rows.length ? `<table class="tbl"><tr><th>日期</th><th>安排</th><th>记录</th><th>睡眠/蛋白</th></tr>${rows.join('')}</table>` : '<p>还没有记录。今天练完点“完成训练”，这里就会出现。</p>'}</section>`;
 }
 
 /* 计划页 */
 function pagePlan() {
-  const subs = [['phase', '阶段'], ['rule', '原则'], ['ex', '动作'], ['special', '特殊情况'], ['set', '设置']];
-  const body = { phase: planPhase, rule: planRule, ex: planEx, special: planSpecial, set: planSet }[V.planSub]();
+  const subs = PLAN_SUBS;
+  const body = { phase: planPhase, food: planFood, rule: planRule, ex: planEx, special: planSpecial, set: planSet }[V.planSub]();
   return `<div class="page-title">计划</div><div class="tabs-sub">${subs.map(([k, n]) => `<button class="chip ${V.planSub === k ? 'on' : ''}" data-act="planSub" data-k="${k}">${n}</button>`).join('')}</div>${body}`;
 }
 function planPhase() {
@@ -537,6 +531,7 @@ function planSet() {
       <button class="btn ghost small" style="margin-top:8px" data-act="alarmSet">在手机闹钟里设 ${st.wake} 起床闹钟</button>
       <p class="muted">改了起床时间后再点一次，并把旧闹钟在手机闹钟里删掉。</p>
       <h3>学习模式</h3><p class="muted">每 ${st.studyMin} 分钟提醒，休息 ${st.breakMin} 分钟。在“学习”页里可以改。</p></section>
+    ${voiceSettings()}
     <section class="sheet"><h2>看看不同时段的样子</h2><div class="row wrap">${BANDS.map(b => `<button class="chip ${S.previewBand === b.id ? 'on' : ''}" data-act="preview" data-b="${b.id}">${b.name}</button>`).join('')}
       <button class="chip ${!S.previewBand ? 'on' : ''}" data-act="preview" data-b="">跟随时间</button></div></section>
     <section class="sheet"><h2>数据</h2><p class="muted">数据存在这台设备上。换设备或清理之前先导出备份。</p>
@@ -591,6 +586,10 @@ function drawModal() {
     root.innerHTML = `<div class="overlay" data-act="closeModal"><div class="panel" data-stop>
       <b>导入备份</b><p>备份里有 ${n} 天的记录。导入会替换这台设备上现在的全部记录。</p>
       <div class="row"><button class="btn ghost" style="flex:1" data-act="closeModal">取消</button><button class="btn go" style="flex:2" data-act="doImport">替换并导入</button></div></div></div>`;
+  } else if (modal.kind === 'agenda') { root.innerHTML = agendaCardHtml();
+  } else if (modal.kind === 'base') { root.innerHTML = baseCardHtml();
+  } else if (modal.kind === 'food') { root.innerHTML = foodCardHtml();
+  } else if (modal.kind === 'water') { root.innerHTML = waterMenuHtml();
   } else if (modal.kind === 'timer') {
     const left = Math.max(0, Math.ceil((modal.end - Date.now()) / 1000));
     root.innerHTML = `<div class="overlay" data-act="closeModal"><div class="panel" data-stop>
@@ -694,21 +693,20 @@ function swTick() {
 async function boot() {
   let fresh = false; try { fresh = !localStorage.getItem(KEY); } catch (e) {}
   if (fresh) { const r = await N.restore(); if (r) { S = migrate(r); } }
-  $('#nav').innerHTML = `<div class="nav-in">${[['today', '今天', I.sun], ['train', '训练', I.dumb], ['food', '饮食', I.bowl], ['rec', '记录', I.chart], ['plan', '计划', I.map]]
+  $('#nav').innerHTML = `<div class="nav-in">${[['today', '今天', I.sun], ['agenda', '日程', I.cal], ['train', '训练', I.dumb], ['rec', '记录', I.chart], ['plan', '计划', I.map]]
     .map(([k, n, ic]) => `<button data-act="tab" data-tab="${k}">${ic}<span>${n}</span></button>`).join('')}</div>`;
-  if (S.study && S.study.running) V.mode = 'study';
-  render();
+  agendaInit(); if (S.study && S.study.running) V.mode = 'study';
+  render(); voiceInit();
   setInterval(() => { studyTick(); guideTick(); followTick(); swTick(); }, 250);
   setInterval(() => { if (!modal && !V.mode && V.tab === 'today' && !document.activeElement.matches('input,textarea')) render(); else applyTheme(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !modal && !V.mode) render(); });
   if (N.isNative) {
     const r = await N.bootOk(); if (r && r.rolledBack) toast('上次的更新没能正常启动，已退回之前的版本');
-    N.scheduleDaily(S.settings); scheduleWidget();
+    N.scheduleDaily(S.settings); scheduleWidget(); setTimeout(scheduleAgenda, 1500);
     setTimeout(() => N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，下次打开生效`)), 4000);
-    N.onResume(() => { if (!modal) render(); scheduleWidget(); });
+    N.onResume(() => { if (!modal) render(); scheduleWidget(); if (S.agendaDay !== today()) { S.agendaDay = today(); scheduleAgenda(); } });
     N.onPause(() => { if (S.settings.syncToken) N.syncNow(S).then(r => { if (r.ok) { S.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } }); });
-    N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; render(); } else if (Date.now() - (window.__lastBack || 0) < 2000) N.exitApp(); else { window.__lastBack = Date.now(); toast('再滑一次退出'); } });
+    N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; V.agDate = null; render(); } else if (Date.now() - (window.__lastBack || 0) < 2000) N.exitApp(); else { window.__lastBack = Date.now(); toast('再滑一次退出'); } });
   }
 }
 window.Fortis = { get state() { return S; }, set state(v) { S = migrate(v); save(); render(); }, render, suggest, timeline, typeOf, upgradeReady, version: APP_VERSION };
-boot();
