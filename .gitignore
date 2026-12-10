@@ -1,3 +1,4 @@
 test/
 node_modules/
 *.keystore
+android/app/libs/*.aar

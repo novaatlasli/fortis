@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
             p.edit().putBoolean("trial", false).putBoolean("attempting", true).apply();
         }
         registerPlugin(FortisNativePlugin.class);
+        registerPlugin(SpeechPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

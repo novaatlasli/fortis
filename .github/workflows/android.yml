@@ -24,6 +24,10 @@ jobs:
       - name: Build web bundle
         run: python3 build.py
       - run: npx cap sync android
+      - name: Offline speech library (sherpa-onnx)
+        run: |
+          mkdir -p android/app/libs
+          curl -sSL -o android/app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
       - name: Version name
         run: echo "FORTIS_VERSION_NAME=$(node -p "require('./package.json').version")" >> $GITHUB_ENV
       - name: Signing key
