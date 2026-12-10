@@ -1,5 +1,5 @@
 // Fortis app
-const APP_VERSION = '0.2.1';
+const APP_VERSION = '0.2.2';
 const KEY = 'fortis.v1';
 
 /* ---------- 存储 ---------- */
@@ -707,7 +707,7 @@ async function boot() {
     setTimeout(() => N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，下次打开生效`)), 4000);
     N.onResume(() => { if (!modal) render(); scheduleWidget(); });
     N.onPause(() => { if (S.settings.syncToken) N.syncNow(S).then(r => { if (r.ok) { S.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } }); });
-    N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; render(); } else N.exitApp(); });
+    N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; render(); } else if (Date.now() - (window.__lastBack || 0) < 2000) N.exitApp(); else { window.__lastBack = Date.now(); toast('再滑一次退出'); } });
   }
 }
 window.Fortis = { get state() { return S; }, set state(v) { S = migrate(v); save(); render(); }, render, suggest, timeline, typeOf, upgradeReady, version: APP_VERSION };
