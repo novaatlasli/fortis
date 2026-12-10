@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FORTIS_BUNDLE 0.2.0 -->
+<!-- FORTIS_BUNDLE 0.2.1 -->
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4ea8ee">
@@ -771,12 +771,13 @@ const N = (() => {
   function onResume(fn) { const a = P('App'); if (a) a.addListener('appStateChange', s => { if (s.isActive) fn(); }); }
   function onPause(fn) { const a = P('App'); if (a) a.addListener('appStateChange', s => { if (!s.isActive) fn(); }); }
   function onBack(fn) { const a = P('App'); if (a) a.addListener('backButton', fn); }
+  function exitApp() { const a = P('App'); if (a) a.exitApp(); }
 
-  return { isNative, restore, persist, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, syncNow, syncSoon, exportFile, onResume, onPause, onBack, permission };
+  return { isNative, restore, persist, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, syncNow, syncSoon, exportFile, onResume, onPause, onBack, exitApp, permission };
 })();
 
 // Fortis app
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.2.1';
 const KEY = 'fortis.v1';
 
 /* ---------- 存储 ---------- */
@@ -1484,7 +1485,7 @@ async function boot() {
     setTimeout(() => N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，下次打开生效`)), 4000);
     N.onResume(() => { if (!modal) render(); scheduleWidget(); });
     N.onPause(() => { if (S.settings.syncToken) N.syncNow(S).then(r => { if (r.ok) { S.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } }); });
-    N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today') { V.tab = 'today'; render(); } });
+    N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; render(); } else N.exitApp(); });
   }
 }
 window.Fortis = { get state() { return S; }, set state(v) { S = migrate(v); save(); render(); }, render, suggest, timeline, typeOf, upgradeReady, version: APP_VERSION };
