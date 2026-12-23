@@ -1,4 +1,7 @@
-test/
 node_modules/
 *.keystore
 android/app/libs/*.aar
+old.apk
+new.apk
+model/
+shots/

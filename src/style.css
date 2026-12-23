@@ -153,7 +153,7 @@ body.dark .pad button.sel { background: #fff; color: #121a36; }
 .field { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); gap: 12px; }
 .field:first-of-type { border-top: 0; }
 .field label { font-weight: 600; }
-.field input[type=time], .field input[type=date], .field input[type=text], .field input[type=number], .field select {
+.field input[type=password], .field input[type=time], .field input[type=date], .field input[type=text], .field input[type=number], .field select {
   border: 1px solid var(--line); background: var(--sheet2); border-radius: 10px; padding: 7px 10px; min-width: 120px; }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 
@@ -263,3 +263,14 @@ input.need { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(
 .app.slide-l { animation: inL .22s ease-out; }
 .app.slide-r { animation: inR .22s ease-out; }
 @media (prefers-reduced-motion: reduce) { .app.slide-l, .app.slide-r { animation: none; } }
+.kvr { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.kvr:first-of-type { border-top: 0; }
+.kvr span { color: var(--ink3); flex: none; }
+.kvr b { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.btn.ib { display: inline-flex; align-items: center; gap: 6px; }
+.btn.ib svg { width: 17px; height: 17px; }
+.mrow { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 11px 0; color: var(--ink); font: inherit; }
+.mrow:first-of-type { border-top: 0; }
+.mrow p { margin: 2px 0 4px; color: var(--ink); overflow-wrap: anywhere; }
+.mrow p.muted { color: var(--ink3); }
+.mrow .warn-t { margin-left: 10px; }

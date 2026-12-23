@@ -4,7 +4,20 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.app.ActivityManager;
+import android.app.AlarmManager;
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
 import android.provider.AlarmClock;
+import android.provider.Settings;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import android.webkit.WebView;
+import androidx.core.app.NotificationManagerCompat;
 import android.view.WindowManager;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -12,7 +25,13 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
 import java.util.ArrayList;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 
 @CapacitorPlugin(name = "FortisNative")
 public class FortisNativePlugin extends Plugin {
@@ -106,5 +125,95 @@ public class FortisNativePlugin extends Plugin {
             .edit().remove("serverBasePath").apply();
         prefs().edit().putBoolean("trial", false).putBoolean("attempting", false).remove("bundleVersion").apply();
         call.resolve();
+    }
+
+    /* ---------- 机密：令牌、同步钥匙。用系统密钥库里的钥匙加密后存放，不进数据库、备份和导出文件 ---------- */
+
+    private static final String KEY_ALIAS = "fortis.secret";
+
+    private SharedPreferences secrets() { return getContext().getSharedPreferences("fortis_secret", Context.MODE_PRIVATE); }
+
+    private static SecretKey secretKey() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        SecretKey k = (SecretKey) ks.getKey(KEY_ALIAS, null);
+        if (k != null) return k;
+        KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        g.init(new KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+        return g.generateKey();
+    }
+
+    /** value 为空时删除。 */
+    @PluginMethod
+    public void secretSet(PluginCall call) {
+        String key = call.getString("key"), value = call.getString("value", "");
+        if (key == null) { call.reject("缺少名称"); return; }
+        try {
+            if (value.isEmpty()) { secrets().edit().remove(key).commit(); call.resolve(); return; }
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.ENCRYPT_MODE, secretKey());
+            byte[] ct = c.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            String packed = Base64.encodeToString(c.getIV(), Base64.NO_WRAP) + "." + Base64.encodeToString(ct, Base64.NO_WRAP);
+            if (!secrets().edit().putString(key, packed).commit()) { call.reject("机密没存上"); return; }
+            call.resolve();
+        } catch (Exception e) { call.reject("机密没存上：" + e.getMessage()); }
+    }
+
+    @PluginMethod
+    public void secretGet(PluginCall call) {
+        JSObject r = new JSObject();
+        String packed = secrets().getString(call.getString("key", ""), null);
+        r.put("value", "");
+        if (packed != null) {
+            try {
+                String[] p = packed.split("\\.");
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, secretKey(), new GCMParameterSpec(128, Base64.decode(p[0], Base64.NO_WRAP)));
+                r.put("value", new String(c.doFinal(Base64.decode(p[1], Base64.NO_WRAP)), StandardCharsets.UTF_8));
+            } catch (Exception e) { r.put("lost", true); } // 换机或系统清了密钥库，需要重新填写
+        }
+        call.resolve(r);
+    }
+
+    /* ---------- 诊断 ---------- */
+
+    @PluginMethod
+    public void diag(PluginCall call) {
+        Context c = getContext();
+        JSObject r = new JSObject();
+        r.put("phone", Build.MANUFACTURER + " " + Build.MODEL);
+        r.put("android", Build.VERSION.RELEASE);
+        r.put("sdk", Build.VERSION.SDK_INT);
+        r.put("abi", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "");
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            r.put("shell", pi.versionName);
+            r.put("build", pi.versionCode);
+        } catch (Exception ignored) { }
+        PackageInfo wv = WebView.getCurrentWebViewPackage();
+        r.put("webview", wv == null ? "" : wv.versionName);
+        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+        ((ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(mi);
+        r.put("ramGb", Math.round(mi.totalMem / 1e8) / 10.0);
+        r.put("freeGb", Math.round(c.getFilesDir().getUsableSpace() / 1e8) / 10.0);
+        r.put("notify", NotificationManagerCompat.from(c).areNotificationsEnabled());
+        r.put("exact", Build.VERSION.SDK_INT < Build.VERSION_CODES.S || ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).canScheduleExactAlarms());
+        r.put("battery", ((PowerManager) c.getSystemService(Context.POWER_SERVICE)).isIgnoringBatteryOptimizations(c.getPackageName()));
+        call.resolve(r);
+    }
+
+    /** 打开系统设置页：notify 通知，battery 电池优化列表，其余打开应用信息。 */
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        String page = call.getString("page", "app");
+        Intent app = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName()));
+        Intent i = app;
+        if ("notify".equals(page)) i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+        else if ("battery".equals(page)) i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+        try { getActivity().startActivity(i); call.resolve(); }
+        catch (Exception e) {
+            try { getActivity().startActivity(app); call.resolve(); } catch (Exception e2) { call.reject("系统设置打不开"); }
+        }
     }
 }

@@ -1,14 +1,23 @@
 package io.github.novaatlasli.fortis;
 
 import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.Intent;
+import android.database.Cursor;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -19,6 +28,13 @@ import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 
 /** 离线语音识别：sherpa-onnx + SenseVoice 模型。模型文件由应用下载到手机里。 */
 @CapacitorPlugin(name = "Speech", permissions = { @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }) })
@@ -122,6 +138,109 @@ public class SpeechPlugin extends Plugin {
         r.put("loaded", recognizer != null);
         r.put("recording", recording);
         call.resolve(r);
+    }
+
+    /* ---------- 模型文件：校验、从手机文件导入 ---------- */
+
+    // 文件名可能被聊天软件改过，所以按内容（大小和 SHA-256）认文件，不按名字
+    private static final String[][] FILES = {
+        { "model.int8.onnx", "239233841", "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51" },
+        { "tokens.txt", "315894", "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc" },
+    };
+
+    private File dir() { File d = new File(getContext().getFilesDir(), "asr"); d.mkdirs(); return d; }
+
+    /** 校验已有文件，不完整的删掉。 */
+    @PluginMethod
+    public void verify(PluginCall call) {
+        new Thread(() -> {
+            JSObject r = new JSObject();
+            boolean all = true;
+            for (String[] f : FILES) {
+                File x = new File(dir(), f[0]);
+                boolean ok = false;
+                try (InputStream in = new FileInputStream(x)) { ok = x.length() == Long.parseLong(f[1]) && f[2].equals(pump(in, null, 0)); } catch (Exception ignored) { }
+                if (!ok) { x.delete(); all = false; }
+                r.put(f[0], ok);
+            }
+            r.put("ok", all);
+            call.resolve(r);
+        }).start();
+    }
+
+    /** 打开系统的文件选择器，可以多选。 */
+    @PluginMethod
+    public void importFiles(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(call, i, "filesPicked"); } catch (Exception e) { call.reject("这台手机没有文件选择器"); }
+    }
+
+    @ActivityCallback
+    private void filesPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        ArrayList<Uri> uris = new ArrayList<>();
+        Intent d = result.getData();
+        if (result.getResultCode() == Activity.RESULT_OK && d != null) {
+            ClipData cd = d.getClipData();
+            if (cd != null) for (int i = 0; i < cd.getItemCount(); i++) uris.add(cd.getItemAt(i).getUri());
+            else if (d.getData() != null) uris.add(d.getData());
+        }
+        new Thread(() -> {
+            JSArray saved = new JSArray(), bad = new JSArray();
+            for (Uri u : uris) {
+                String name = "文件";
+                long size = -1;
+                try (Cursor c = getContext().getContentResolver().query(u, null, null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        int n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME), z = c.getColumnIndex(OpenableColumns.SIZE);
+                        if (n >= 0 && !c.isNull(n)) name = c.getString(n);
+                        if (z >= 0 && !c.isNull(z)) size = c.getLong(z);
+                    }
+                } catch (Exception ignored) { }
+                String[] hit = null;
+                for (String[] f : FILES) if (size < 0 || size == Long.parseLong(f[1])) hit = f;
+                if (hit == null) { bad.put(name); continue; }
+                File tmp = new File(dir(), "import.tmp");
+                String hash = null;
+                try (InputStream in = getContext().getContentResolver().openInputStream(u); FileOutputStream out = new FileOutputStream(tmp)) {
+                    hash = pump(in, out, size);
+                    out.getFD().sync();
+                } catch (Exception ignored) { }
+                String[] ok = null;
+                for (String[] f : FILES) if (f[2].equals(hash)) ok = f;
+                if (ok != null && tmp.renameTo(new File(dir(), ok[0]))) saved.put(ok[0]); else { tmp.delete(); bad.put(name); }
+            }
+            JSArray missing = new JSArray();
+            for (String[] f : FILES) if (new File(dir(), f[0]).length() != Long.parseLong(f[1])) missing.put(f[0]);
+            JSObject r = new JSObject();
+            r.put("picked", uris.size());
+            r.put("saved", saved);
+            r.put("bad", bad);
+            r.put("missing", missing);
+            call.resolve(r);
+        }).start();
+    }
+
+    private String pump(InputStream in, OutputStream out, long total) throws Exception {
+        if (in == null) throw new IOException();
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] buf = new byte[1 << 16];
+        long done = 0;
+        int last = -1;
+        for (int n; (n = in.read(buf)) > 0; ) {
+            md.update(buf, 0, n);
+            if (out == null) continue;
+            out.write(buf, 0, n);
+            done += n;
+            int pct = total > 0 ? (int) (done * 100 / total) : 0;
+            if (total > 10_000_000 && pct != last) { last = pct; JSObject p = new JSObject(); p.put("pct", pct); notifyListeners("import", p); }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte b : md.digest()) sb.append(String.format("%02x", b));
+        return sb.toString();
     }
 
     private static String strip(String p) { return p == null ? null : (p.startsWith("file://") ? p.substring(7) : p); }

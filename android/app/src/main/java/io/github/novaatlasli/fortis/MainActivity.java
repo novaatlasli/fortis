@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity {
         }
         registerPlugin(FortisNativePlugin.class);
         registerPlugin(SpeechPlugin.class);
+        registerPlugin(FortisDbPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

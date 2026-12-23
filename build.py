@@ -11,15 +11,19 @@ html=f'''<!DOCTYPE html>
 <script>{(src/'data.js').read_text()}
 {(src/'detail.js').read_text()}
 {(src/'native.js').read_text()}
+{(src/'db.js').read_text()}
+{(src/'memory.js').read_text()}
+{(src/'sync.js').read_text()}
 {(src/'app.js').read_text()}
 {(src/'modes.js').read_text()}
 {(src/'food.js').read_text()}
 {(src/'secretary.js').read_text()}
+{(src/'base.js').read_text()}
 boot();</script></body></html>'''
 import re, json
 ver=re.search(r"APP_VERSION = '([\d.]+)'", (src/'app.js').read_text()).group(1)
 html=html.replace('<!DOCTYPE html>', f'<!DOCTYPE html>\n<!-- FORTIS_BUNDLE {ver} -->', 1)
 d=pathlib.Path(__file__).parent/'dist'; d.mkdir(exist_ok=True)
 (d/'index.html').write_text(html)
-(d/'version.json').write_text(json.dumps({'version': ver, 'minShell': '0.2.0'}))
+(d/'version.json').write_text(json.dumps({'version': ver, 'minShell': '0.4.0'}))
 print(ver, len(html))

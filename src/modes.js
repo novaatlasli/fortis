@@ -66,6 +66,7 @@ function renderMode(b) {
   if (V.mode === 'guide') return modeGuide();
   if (V.mode === 'follow') return modeFollow();
   if (V.mode === 'followPick') return modeFollowPick();
+  if (V.mode === 'memory') return modeMemory();
   return '';
 }
 const modeTop = title => `<div class="mode-top"><button class="icon-btn" data-act="modeClose" aria-label="返回">${I.back}</button><span>${title}</span><span style="width:38px"></span></div>`;
@@ -403,7 +404,7 @@ document.addEventListener('click', e => {
     case 'dLevel': modal.level = +el.dataset.l; modal.note = ($('#dNote') || {}).value; drawModal(); break;
     case 'dSave': { const l = logOf(today(), true); (l.discomfort = l.discomfort || []).push({ part: modal.part, level: modal.level, note: ($('#dNote') || {}).value || '', t: Date.now() }); save(); modal = null; drawModal(); render(); toast('记下了，按建议调整今天的动作'); break; }
     case 'alarmSet': N.setAlarm(S.settings.wake).then(() => toast(`已在手机闹钟里设好 ${S.settings.wake} 的闹钟`), err => toast(err.message || '设置失败')); break;
-    case 'syncNow': N.syncNow(S).then(r => { if (r.ok) { S.lastSync = Date.now(); save(); } toast(r.msg); render(); }); break;
+    case 'syncNow': syncTap(); break;
     case 'updateCheck': toast('正在检查更新…'); N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，重新打开应用生效`)).then(() => {}); break;
     case 'resetBundle': N.resetBundle().then(() => toast('已退回安装包自带的版本，重新打开应用生效')); break;
     case 'remind': { const r = S.settings.reminders; r[el.dataset.k] = !r[el.dataset.k]; save(); N.scheduleDaily(S.settings); render(); break; }

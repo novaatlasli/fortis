@@ -4,17 +4,19 @@ const N = (() => {
   const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
   const P = name => (isNative && Cap.Plugins && Cap.Plugins[name]) || null;
   const RAW = 'https://raw.githubusercontent.com/novaatlasli/fortis/main/dist/';
-  let saveT = null, syncT = null, wakeLock = null;
+  let saveT = null, wakeLock = null;
   const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
 
   async function restore() {
     const pref = P('Preferences'); if (!pref) return null;
     try { const r = await pref.get({ key: 'fortis.v1' }); return r && r.value ? JSON.parse(r.value) : null; } catch (e) { return null; }
   }
-  function persist(state) {
+  function persist(state) { // 只在数据库打不开时用
     const pref = P('Preferences'); if (!pref) return;
     clearTimeout(saveT); saveT = setTimeout(() => { pref.set({ key: 'fortis.v1', value: JSON.stringify(state) }).catch(() => {}); }, 400);
   }
+  /* 0.3.0 留下的旧存档：迁移后保留作最后的备份，但去掉里面的明文令牌 */
+  async function scrubLegacy(text) { const pref = P('Preferences'); if (pref) await pref.set({ key: 'fortis.v1', value: text }).catch(() => {}); }
 
   async function permission() {
     const ln = P('LocalNotifications'); if (!ln) return false;
@@ -78,25 +80,6 @@ const N = (() => {
   }
   async function resetBundle() { const f = P('FortisNative'); if (f) await f.resetBundle(); }
 
-  // 同步到私有仓库 fortis-data/data/fortis.json
-  const b64 = s => btoa(unescape(encodeURIComponent(s)));
-  async function syncNow(state) {
-    const st = state.settings; if (!st.syncToken) return { ok: false, msg: '还没填令牌' };
-    const repo = st.syncRepo || 'novaatlasli/fortis-data';
-    const url = `https://api.github.com/repos/${repo}/contents/data/fortis.json`;
-    const H = { Authorization: 'Bearer ' + st.syncToken, Accept: 'application/vnd.github+json' };
-    try {
-      let sha; const g = await fetch(url, { headers: H, cache: 'no-store' });
-      if (g.status === 200) sha = (await g.json()).sha; else if (g.status === 401 || g.status === 403) return { ok: false, msg: '令牌无效或没有这个仓库的权限' };
-      const body = { message: `同步 ${new Date().toISOString().slice(0, 16)}`, content: b64(JSON.stringify(Object.assign({}, state, { settings: Object.assign({}, st, { syncToken: '' }) }))) };
-      if (sha) body.sha = sha;
-      const p = await fetch(url, { method: 'PUT', headers: H, body: JSON.stringify(body) });
-      if (!p.ok) return { ok: false, msg: '上传失败（' + p.status + '）' };
-      return { ok: true, msg: '已同步' };
-    } catch (e) { return { ok: false, msg: '没连上网，下次再同步' }; }
-  }
-  function syncSoon(state, done) { if (!state.settings.syncToken) return; clearTimeout(syncT); syncT = setTimeout(() => syncNow(state).then(done), 90000); }
-
   async function exportFile(name, txt) {
     const fs = P('Filesystem'), sh = P('Share'); if (!fs || !sh) return false;
     await fs.writeFile({ path: name, data: txt, directory: 'CACHE', encoding: 'utf8' });
@@ -104,9 +87,11 @@ const N = (() => {
     await sh.share({ title: 'Fortis 备份', url: uri }); return true;
   }
   function onResume(fn) { const a = P('App'); if (a) a.addListener('appStateChange', s => { if (s.isActive) fn(); }); }
+  async function diag() { const f = P('FortisNative'); if (!f) return null; try { return await f.diag(); } catch (e) { return null; } }
+  function openSettings(page) { const f = P('FortisNative'); if (f) f.openSettings({ page }).catch(() => {}); }
   function onPause(fn) { const a = P('App'); if (a) a.addListener('appStateChange', s => { if (!s.isActive) fn(); }); }
   function onBack(fn) { const a = P('App'); if (a) a.addListener('backButton', fn); }
   function exitApp() { const a = P('App'); if (a) a.exitApp(); }
 
-  return { P, isNative, restore, persist, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, syncNow, syncSoon, exportFile, onResume, onPause, onBack, exitApp, permission };
+  return { P, isNative, restore, persist, scrubLegacy, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
 })();

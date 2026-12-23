@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FORTIS_BUNDLE 0.3.0 -->
+<!-- FORTIS_BUNDLE 0.4.0 -->
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4ea8ee">
@@ -160,7 +160,7 @@ body.dark .pad button.sel { background: #fff; color: #121a36; }
 .field { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); gap: 12px; }
 .field:first-of-type { border-top: 0; }
 .field label { font-weight: 600; }
-.field input[type=time], .field input[type=date], .field input[type=text], .field input[type=number], .field select {
+.field input[type=password], .field input[type=time], .field input[type=date], .field input[type=text], .field input[type=number], .field select {
   border: 1px solid var(--line); background: var(--sheet2); border-radius: 10px; padding: 7px 10px; min-width: 120px; }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 
@@ -270,6 +270,17 @@ input.need { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(
 .app.slide-l { animation: inL .22s ease-out; }
 .app.slide-r { animation: inR .22s ease-out; }
 @media (prefers-reduced-motion: reduce) { .app.slide-l, .app.slide-r { animation: none; } }
+.kvr { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.kvr:first-of-type { border-top: 0; }
+.kvr span { color: var(--ink3); flex: none; }
+.kvr b { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.btn.ib { display: inline-flex; align-items: center; gap: 6px; }
+.btn.ib svg { width: 17px; height: 17px; }
+.mrow { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 11px 0; color: var(--ink); font: inherit; }
+.mrow:first-of-type { border-top: 0; }
+.mrow p { margin: 2px 0 4px; color: var(--ink); overflow-wrap: anywhere; }
+.mrow p.muted { color: var(--ink3); }
+.mrow .warn-t { margin-left: 10px; }
 </style></head>
 <body><div class="bg" aria-hidden="true"></div><main class="app" id="main"></main><nav class="nav" id="nav" aria-label="主导航"></nav><div id="modal"></div>
 <script>// Fortis — 计划内容（来自《健身计划（2026年12月—2027年5月）》）
@@ -715,17 +726,19 @@ const N = (() => {
   const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
   const P = name => (isNative && Cap.Plugins && Cap.Plugins[name]) || null;
   const RAW = 'https://raw.githubusercontent.com/novaatlasli/fortis/main/dist/';
-  let saveT = null, syncT = null, wakeLock = null;
+  let saveT = null, wakeLock = null;
   const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
 
   async function restore() {
     const pref = P('Preferences'); if (!pref) return null;
     try { const r = await pref.get({ key: 'fortis.v1' }); return r && r.value ? JSON.parse(r.value) : null; } catch (e) { return null; }
   }
-  function persist(state) {
+  function persist(state) { // 只在数据库打不开时用
     const pref = P('Preferences'); if (!pref) return;
     clearTimeout(saveT); saveT = setTimeout(() => { pref.set({ key: 'fortis.v1', value: JSON.stringify(state) }).catch(() => {}); }, 400);
   }
+  /* 0.3.0 留下的旧存档：迁移后保留作最后的备份，但去掉里面的明文令牌 */
+  async function scrubLegacy(text) { const pref = P('Preferences'); if (pref) await pref.set({ key: 'fortis.v1', value: text }).catch(() => {}); }
 
   async function permission() {
     const ln = P('LocalNotifications'); if (!ln) return false;
@@ -789,25 +802,6 @@ const N = (() => {
   }
   async function resetBundle() { const f = P('FortisNative'); if (f) await f.resetBundle(); }
 
-  // 同步到私有仓库 fortis-data/data/fortis.json
-  const b64 = s => btoa(unescape(encodeURIComponent(s)));
-  async function syncNow(state) {
-    const st = state.settings; if (!st.syncToken) return { ok: false, msg: '还没填令牌' };
-    const repo = st.syncRepo || 'novaatlasli/fortis-data';
-    const url = `https://api.github.com/repos/${repo}/contents/data/fortis.json`;
-    const H = { Authorization: 'Bearer ' + st.syncToken, Accept: 'application/vnd.github+json' };
-    try {
-      let sha; const g = await fetch(url, { headers: H, cache: 'no-store' });
-      if (g.status === 200) sha = (await g.json()).sha; else if (g.status === 401 || g.status === 403) return { ok: false, msg: '令牌无效或没有这个仓库的权限' };
-      const body = { message: `同步 ${new Date().toISOString().slice(0, 16)}`, content: b64(JSON.stringify(Object.assign({}, state, { settings: Object.assign({}, st, { syncToken: '' }) }))) };
-      if (sha) body.sha = sha;
-      const p = await fetch(url, { method: 'PUT', headers: H, body: JSON.stringify(body) });
-      if (!p.ok) return { ok: false, msg: '上传失败（' + p.status + '）' };
-      return { ok: true, msg: '已同步' };
-    } catch (e) { return { ok: false, msg: '没连上网，下次再同步' }; }
-  }
-  function syncSoon(state, done) { if (!state.settings.syncToken) return; clearTimeout(syncT); syncT = setTimeout(() => syncNow(state).then(done), 90000); }
-
   async function exportFile(name, txt) {
     const fs = P('Filesystem'), sh = P('Share'); if (!fs || !sh) return false;
     await fs.writeFile({ path: name, data: txt, directory: 'CACHE', encoding: 'utf8' });
@@ -815,15 +809,402 @@ const N = (() => {
     await sh.share({ title: 'Fortis 备份', url: uri }); return true;
   }
   function onResume(fn) { const a = P('App'); if (a) a.addListener('appStateChange', s => { if (s.isActive) fn(); }); }
+  async function diag() { const f = P('FortisNative'); if (!f) return null; try { return await f.diag(); } catch (e) { return null; } }
+  function openSettings(page) { const f = P('FortisNative'); if (f) f.openSettings({ page }).catch(() => {}); }
   function onPause(fn) { const a = P('App'); if (a) a.addListener('appStateChange', s => { if (!s.isActive) fn(); }); }
   function onBack(fn) { const a = P('App'); if (a) a.addListener('backButton', fn); }
   function exitApp() { const a = P('App'); if (a) a.exitApp(); }
 
-  return { P, isNative, restore, persist, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, syncNow, syncSoon, exportFile, onResume, onPause, onBack, exitApp, permission };
+  return { P, isNative, restore, persist, scrubLegacy, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
+})();
+
+// 数据库层：手机上用 SQLite（外壳插件 FortisDb），浏览器预览里没有，照旧用 localStorage。
+// 表结构只能往后加：改结构就在 MIGRATIONS 末尾追加一组语句，不要改已经发布过的那几组。
+const DB = (() => {
+  const MIGRATIONS = [[
+    // 应用状态：S 拆成行存放，改了哪一行就只写哪一行
+    'CREATE TABLE kv (k TEXT PRIMARY KEY, json TEXT NOT NULL, updated INTEGER NOT NULL)',
+    'CREATE TABLE logs (date TEXT PRIMARY KEY, json TEXT NOT NULL, updated INTEGER NOT NULL)',
+    'CREATE TABLE agenda (id TEXT PRIMARY KEY, ord INTEGER NOT NULL, date TEXT, json TEXT NOT NULL, updated INTEGER NOT NULL)',
+    // 原话：只增不改不删，由触发器把关
+    `CREATE TABLE messages (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, conv TEXT, role TEXT NOT NULL CHECK (role IN ('user','eva')), text TEXT NOT NULL, meta TEXT)`,
+    'CREATE INDEX messages_ts ON messages (ts)',
+    `CREATE TRIGGER messages_no_delete BEFORE DELETE ON messages BEGIN SELECT RAISE(ABORT, '原话不能删除'); END`,
+    `CREATE TRIGGER messages_no_update BEFORE UPDATE OF id, ts, role, text ON messages BEGIN SELECT RAISE(ABORT, '原话不能修改'); END`,
+    // 记忆：core 永久，stage 阶段，daily 日常
+    `CREATE TABLE memories (id TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK (tier IN ('core','stage','daily')), text TEXT NOT NULL,
+      starts TEXT, ends TEXT, source TEXT, status TEXT NOT NULL CHECK (status IN ('active','archived','done','void')),
+      rev INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)`,
+    'CREATE INDEX memories_tier ON memories (tier, status)',
+    `CREATE TRIGGER memories_no_delete BEFORE DELETE ON memories BEGIN SELECT RAISE(ABORT, '记忆只能作废，不能删除'); END`,
+    // 改动记录：每次改动前后的内容都留着
+    `CREATE TABLE memory_log (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, mem TEXT NOT NULL,
+      op TEXT NOT NULL CHECK (op IN ('add','edit','void','extend','finish','archive')), before TEXT, after TEXT,
+      actor TEXT NOT NULL CHECK (actor IN ('user','eva','app')), reason TEXT)`,
+    'CREATE INDEX memory_log_ts ON memory_log (ts)',
+    `CREATE TRIGGER memory_log_no_delete BEFORE DELETE ON memory_log BEGIN SELECT RAISE(ABORT, '改动记录不能删除'); END`,
+    `CREATE TRIGGER memory_log_no_update BEFORE UPDATE ON memory_log BEGIN SELECT RAISE(ABORT, '改动记录不能修改'); END`,
+    // 待确认：Eva 想写入永久或阶段记忆，先放这里
+    `CREATE TABLE proposals (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, op TEXT NOT NULL CHECK (op IN ('add','edit','void')), mem TEXT,
+      data TEXT NOT NULL, reason TEXT, status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected')), decided INTEGER)`,
+    // 检索索引：从原话和记忆算出来的缓存，随时可以重建
+    'CREATE VIRTUAL TABLE fts USING fts4(kind, ref, body, notindexed=kind, notindexed=ref)',
+  ]];
+  let P = null, ok = false, info = {}, err = '';
+
+  async function open() {
+    P = N.P('FortisDb'); if (!P) return false;
+    try {
+      info = await P.open();
+      if (info.version > MIGRATIONS.length) throw new Error('数据库是更新版本的应用建的，请先更新 Fortis');
+      for (let v = info.version || 0; v < MIGRATIONS.length; v++) await P.exec({ statements: MIGRATIONS[v].map(sql => ({ sql })), version: v + 1 });
+      info = await P.info(); ok = true; err = '';
+    } catch (e) { ok = false; err = (e && e.message) || '打不开'; }
+    return ok;
+  }
+  const run = statements => P.exec({ statements });
+  const all = async (sql, args) => (await P.query({ sql, args: args || [] })).rows;
+  const one = async (sql, args) => (await all(sql, args))[0] || null;
+  const getKv = async k => { const r = await one('SELECT json FROM kv WHERE k = ?', [k]); return r ? JSON.parse(r.json) : null; };
+  const putKv = (k, v) => run([kvStmt(k, v)]);
+  const kvStmt = (k, v) => ({ sql: 'INSERT OR REPLACE INTO kv (k, json, updated) VALUES (?, ?, ?)', args: [k, JSON.stringify(v), Date.now()] });
+
+  /* ---------- 应用状态 S ---------- */
+  let cache = new Map(); // 上次写进库里的内容，用来比对出改动的行
+  function split(s) {
+    const rows = new Map();
+    for (const k of Object.keys(s)) {
+      if (s[k] === undefined) continue;
+      if (k === 'logs') for (const d of Object.keys(s.logs)) rows.set('l:' + d, JSON.stringify(s.logs[d]));
+      else if (k === 'agenda') (s.agenda || []).forEach((ev, i) => rows.set('a:' + ev.id, i + '|' + JSON.stringify(ev)));
+      else rows.set('s:' + k, JSON.stringify(k === 'settings' ? Object.assign({}, s.settings, { syncToken: '' }) : s[k]));
+    }
+    return rows;
+  }
+  async function writeState(s) {
+    const rows = split(s), st = [], now = Date.now();
+    for (const [key, val] of rows) {
+      if (cache.get(key) === val) continue;
+      const id = key.slice(2);
+      if (key[0] === 'l') st.push({ sql: 'INSERT OR REPLACE INTO logs (date, json, updated) VALUES (?, ?, ?)', args: [id, val, now] });
+      else if (key[0] === 'a') { const p = val.indexOf('|'), json = val.slice(p + 1); st.push({ sql: 'INSERT OR REPLACE INTO agenda (id, ord, date, json, updated) VALUES (?, ?, ?, ?, ?)', args: [id, +val.slice(0, p), JSON.parse(json).date || null, json, now] }); }
+      else st.push({ sql: 'INSERT OR REPLACE INTO kv (k, json, updated) VALUES (?, ?, ?)', args: [key, val, now] });
+    }
+    for (const key of cache.keys()) if (!rows.has(key)) {
+      const id = key.slice(2);
+      st.push(key[0] === 'l' ? { sql: 'DELETE FROM logs WHERE date = ?', args: [id] } : key[0] === 'a' ? { sql: 'DELETE FROM agenda WHERE id = ?', args: [id] } : { sql: 'DELETE FROM kv WHERE k = ?', args: [key] });
+    }
+    if (!st.length) return 0;
+    st.push(kvStmt('savedAt', now));
+    await run(st); cache = rows; return st.length - 1;
+  }
+  async function readState() {
+    const kv = await all("SELECT k, json FROM kv WHERE k LIKE 's:%'"); if (!kv.length) return null;
+    const s = {}; kv.forEach(r => { s[r.k.slice(2)] = JSON.parse(r.json); });
+    s.logs = {}; (await all('SELECT date, json FROM logs ORDER BY date')).forEach(r => { s.logs[r.date] = JSON.parse(r.json); });
+    const ag = await all('SELECT json FROM agenda ORDER BY ord'); s.agenda = ag.map(r => JSON.parse(r.json));
+    cache = split(s); return s;
+  }
+  async function dailyBackup() {
+    if (!ok) return; const d = ymd(new Date()); if (info.lastBackup === d) return;
+    try { info = await P.backup(); } catch (e) {}
+  }
+  return { MIGRATIONS, open, run, all, one, getKv, putKv, kvStmt, writeState, readState, dailyBackup,
+    get ok() { return ok; }, get info() { return info; }, get err() { return err; }, refresh: async () => { if (ok) info = await P.info(); return info; } };
+})();
+
+/* ---------- 机密：同步令牌、加密钥匙 ---------- */
+const Secret = {
+  async get(key) { const f = N.P('FortisNative'); if (!f) return ''; try { return (await f.secretGet({ key })).value || ''; } catch (e) { return ''; } },
+  async set(key, value) { const f = N.P('FortisNative'); if (!f) return false; try { await f.secretSet({ key, value: value || '' }); return true; } catch (e) { return false; } },
+};
+
+// 记忆：原话（messages）是源头，只增不删；记忆分三层；检索索引只是缓存。
+// Eva 只能提“新增、修改、作废”三种操作：涉及永久和阶段的先进待确认，日常的直接执行。
+const TIERS = { core: '永久', stage: '阶段', daily: '日常' };
+const MEM_OPS = { add: '新增', edit: '修改', void: '作废', extend: '延期', finish: '结束', archive: '归档' };
+const Mem = (() => {
+  const ARCHIVE_DAYS = 30;
+  const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const CJK = '\\u3400-\\u9fff\\uf900-\\ufaff';
+  const RUNS = new RegExp(`[${CJK}]+|[a-z0-9]+`, 'g'), isCjk = new RegExp(`^[${CJK}]`);
+
+  /* 中文按相邻两字切开存，系统自带的 FTS4 就能搜中文，不挑安卓版本 */
+  function grams(text) {
+    const out = [];
+    for (const r of String(text).normalize('NFKC').toLowerCase().match(RUNS) || []) {
+      if (!isCjk.test(r)) { out.push(r); continue; }
+      for (let i = 0; i < r.length; i++) out.push(r.slice(i, i + 2)); // 末尾留一个单字，搜单字时用得上
+    }
+    return out;
+  }
+  function matchAll(q) {
+    return (q.normalize('NFKC').toLowerCase().match(RUNS) || []).map(r => {
+      if (!isCjk.test(r) || r.length === 1) return r + '*';
+      const g = []; for (let i = 0; i < r.length - 1; i++) g.push(r.slice(i, i + 2));
+      return `"${g.join(' ')}"`;
+    }).join(' ');
+  }
+  const matchAny = q => [...new Set(grams(q).filter(g => g.length > 1 || !isCjk.test(g)))].slice(0, 40).join(' OR ');
+  const ftsPut = (kind, ref, text) => ({ sql: 'INSERT INTO fts (kind, ref, body) VALUES (?, ?, ?)', args: [kind, ref, grams(text).join(' ')] });
+  const ftsDel = (kind, ref) => ({ sql: 'DELETE FROM fts WHERE rowid IN (SELECT rowid FROM fts WHERE kind = ? AND ref = ?)', args: [kind, ref] });
+
+  /* ---------- 原话 ---------- */
+  async function say(role, text, conv, meta) {
+    const m = { id: id(), ts: Date.now(), role, text, conv: conv || null };
+    await DB.run([{ sql: 'INSERT INTO messages (id, ts, conv, role, text, meta) VALUES (?, ?, ?, ?, ?, ?)', args: [m.id, m.ts, m.conv, role, text, meta ? JSON.stringify(meta) : null] }, ftsPut('msg', m.id, text)]);
+    return m;
+  }
+
+  /* ---------- 改动：唯一的写入口，改动和记录在同一个事务里 ---------- */
+  const get = mid => DB.one('SELECT * FROM memories WHERE id = ?', [mid]);
+  function check(m) {
+    if (!m.text || !m.text.trim()) throw new Error('内容不能为空');
+    if (!TIERS[m.tier]) throw new Error('层级不对');
+    if (m.tier === 'stage') { if (!m.starts || !m.ends) throw new Error('阶段记忆要有起止日期'); if (m.ends < m.starts) throw new Error('结束日期早于开始日期'); }
+  }
+  async function apply(op, mid, data, actor, reason, extra) {
+    const now = Date.now(); const old = mid ? await get(mid) : null; let m;
+    if (op === 'add') m = { id: id(), tier: data.tier, text: (data.text || '').trim(), starts: data.starts || null, ends: data.ends || null, source: data.source || null, status: 'active', rev: 1, created: now, updated: now };
+    else {
+      if (!old) throw new Error('这条记忆不存在');
+      if (old.status === 'void') throw new Error('这条记忆已经作废');
+      m = Object.assign({}, old, { rev: old.rev + 1, updated: now });
+      if (op === 'edit') ['tier', 'text', 'starts', 'ends'].forEach(k => { if (data[k] !== undefined) m[k] = k === 'text' ? data[k].trim() : data[k] || null; });
+      else if (op === 'extend') m.ends = data.ends;
+      else m.status = { void: 'void', finish: 'done', archive: 'archived' }[op];
+    }
+    if (m.tier !== 'stage') { m.starts = null; m.ends = null; }
+    check(m);
+    const cols = ['id', 'tier', 'text', 'starts', 'ends', 'source', 'status', 'rev', 'created', 'updated'];
+    const st = [op === 'add'
+      ? { sql: `INSERT INTO memories (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, args: cols.map(c => m[c]) }
+      : { sql: 'UPDATE memories SET tier = ?, text = ?, starts = ?, ends = ?, status = ?, rev = ?, updated = ? WHERE id = ?', args: [m.tier, m.text, m.starts, m.ends, m.status, m.rev, m.updated, m.id] },
+      { sql: 'INSERT INTO memory_log (id, ts, mem, op, before, after, actor, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: [id(), now, m.id, op, old ? JSON.stringify(old) : null, JSON.stringify(m), actor, reason || null] },
+      ftsDel('mem', m.id)];
+    if (m.status !== 'void') st.push(ftsPut('mem', m.id, m.text));
+    await DB.run(st.concat(extra || [])); return m;
+  }
+
+  /* 作者自己动手 */
+  const add = data => apply('add', null, data, 'user');
+  const edit = (mid, data) => apply('edit', mid, data, 'user');
+  const discard = mid => apply('void', mid, {}, 'user');
+  const extend = (mid, ends) => apply('extend', mid, { ends }, 'user');
+  const finish = mid => apply('finish', mid, {}, 'user');
+
+  /* Eva 提出的操作 */
+  async function propose(ops) {
+    const res = { applied: 0, pending: 0, refused: [] };
+    for (const o of ops) {
+      try {
+        if (!['add', 'edit', 'void'].includes(o.op)) throw new Error('不支持的操作');
+        const old = o.op === 'add' ? null : await get(o.mem); if (o.op !== 'add' && (!old || old.status === 'void')) throw new Error('这条记忆不存在或已作废');
+        const data = {}; ['tier', 'text', 'starts', 'ends', 'source'].forEach(k => { if (o[k] !== undefined) data[k] = o[k]; });
+        const tier = data.tier || (old && old.tier);
+        if (tier === 'daily' && (!old || old.tier === 'daily')) { await apply(o.op, o.mem, data, 'eva', o.reason); res.applied++; continue; }
+        if (o.op !== 'void') check(Object.assign({}, old || {}, data));
+        await DB.run([{ sql: "INSERT INTO proposals (id, ts, op, mem, data, reason, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')", args: [id(), Date.now(), o.op, o.mem || null, JSON.stringify(data), o.reason || null] }]); res.pending++;
+      } catch (e) { res.refused.push({ op: o, why: e.message }); }
+    }
+    return res;
+  }
+  const pending = async () => (await DB.all("SELECT p.*, m.text AS old_text, m.tier AS old_tier FROM proposals p LEFT JOIN memories m ON m.id = p.mem WHERE p.status = 'pending' ORDER BY p.ts")).map(p => Object.assign(p, { data: JSON.parse(p.data) }));
+  let queue = Promise.resolve(); // 逐个处理，连点两次也只生效一次
+  const decide = (pid, yes) => { const r = queue.then(() => decideOne(pid, yes)); queue = r.catch(() => {}); return r; };
+  async function decideOne(pid, yes) {
+    const p = await DB.one("SELECT * FROM proposals WHERE id = ? AND status = 'pending'", [pid]); if (!p) return;
+    const mark = { sql: 'UPDATE proposals SET status = ?, decided = ? WHERE id = ?', args: [yes ? 'accepted' : 'rejected', Date.now(), pid] };
+    if (yes) await apply(p.op, p.mem, JSON.parse(p.data), 'eva', p.reason, [mark]); else await DB.run([mark]);
+  }
+
+  /* ---------- 读取 ---------- */
+  const list = tier => DB.all(`SELECT * FROM memories WHERE tier = ? AND status ${tier === 'daily' ? "IN ('active','archived')" : "= 'active'"} ORDER BY ${tier === 'stage' ? 'ends, created' : 'updated DESC'} LIMIT 300`, [tier]);
+  const due = day => DB.all("SELECT * FROM memories WHERE tier = 'stage' AND status = 'active' AND ends < ? ORDER BY ends", [day]);
+  const log = (since, n) => DB.all('SELECT * FROM memory_log WHERE ts >= ? ORDER BY ts DESC LIMIT ?', [since || 0, n || 200]);
+  /* 每次对话都带上的前两层 */
+  async function context(day) {
+    const core = (await list('core')).reverse(), stage = (await list('stage')).filter(m => m.starts <= day);
+    return [core.length ? '【永久】\n' + core.map(m => '- ' + m.text).join('\n') : '', stage.length ? '【阶段】\n' + stage.map(m => `- ${m.text}（${m.starts} 至 ${m.ends}${m.ends < day ? '，已到期' : ''}）`).join('\n') : ''].filter(Boolean).join('\n\n');
+  }
+  /* 先要求全部匹配；没有结果再按匹配的多少排序 */
+  async function search(q, n) {
+    n = n || 20; const strict = matchAll(q); if (!strict) return [];
+    let hits = await DB.all('SELECT kind, ref FROM fts WHERE fts MATCH ? LIMIT 300', [strict]);
+    if (!hits.length) {
+      const any = matchAny(q); if (!any) return []; const want = new Set(any.split(' OR '));
+      hits = (await DB.all('SELECT kind, ref, body FROM fts WHERE fts MATCH ? LIMIT 2000', [any]))
+        .map(h => Object.assign(h, { score: new Set(h.body.split(' ').filter(g => want.has(g))).size })).sort((a, b) => b.score - a.score).slice(0, 300);
+    }
+    const out = [];
+    for (const [kind, table, ts] of [['mem', 'memories', 'updated'], ['msg', 'messages', 'ts']]) {
+      const refs = hits.filter(h => h.kind === kind); if (!refs.length) continue;
+      const score = new Map(refs.map(h => [h.ref, h.score || 0]));
+      const rows = await DB.all(`SELECT *, ${ts} AS at FROM ${table} WHERE id IN (${refs.map(() => '?').join(',')})`, refs.map(h => h.ref));
+      rows.forEach(r => out.push(Object.assign(r, { kind, score: score.get(r.id) })));
+    }
+    return out.sort((a, b) => b.score - a.score || b.at - a.at).slice(0, n);
+  }
+  async function reindex() {
+    await DB.run([{ sql: 'DELETE FROM fts' }]);
+    for (const [kind, sql] of [['msg', 'SELECT rowid AS r, id, text FROM messages WHERE rowid > ? ORDER BY rowid LIMIT 500'], ['mem', "SELECT rowid AS r, id, text FROM memories WHERE status <> 'void' AND rowid > ? ORDER BY rowid LIMIT 500"]]) {
+      let last = -1; for (;;) { const rows = await DB.all(sql, [last]); if (!rows.length) break; last = rows[rows.length - 1].r; await DB.run(rows.map(x => ftsPut(kind, x.id, x.text))); }
+    }
+  }
+  /* 每天一次：日常记忆满 30 天归档，归档后仍能搜到 */
+  async function daily() {
+    const d = ymd(new Date()); if (!DB.ok || (await DB.getKv('memDaily')) === d) return;
+    const old = await DB.all("SELECT id FROM memories WHERE tier = 'daily' AND status = 'active' AND updated < ?", [Date.now() - ARCHIVE_DAYS * 864e5]);
+    for (const m of old) await apply('archive', m.id, {}, 'app');
+    await DB.putKv('memDaily', d);
+  }
+  /* 整体导出、合并（备份文件和云端恢复共用）：原话和改动记录按编号去重，记忆取版本高的 */
+  const TABLES = { messages: ['id', 'ts', 'conv', 'role', 'text', 'meta'], memories: ['id', 'tier', 'text', 'starts', 'ends', 'source', 'status', 'rev', 'created', 'updated'], memory_log: ['id', 'ts', 'mem', 'op', 'before', 'after', 'actor', 'reason'], proposals: ['id', 'ts', 'op', 'mem', 'data', 'reason', 'status', 'decided'] };
+  async function dump() { const o = {}; for (const t of Object.keys(TABLES)) o[t] = await DB.all(`SELECT ${TABLES[t].join(', ')} FROM ${t}`); return o; }
+  async function merge(o) {
+    const st = [];
+    for (const t of Object.keys(TABLES)) for (const r of o[t] || []) {
+      const c = TABLES[t], ins = `INSERT OR IGNORE INTO ${t} (${c.join(', ')}) VALUES (${c.map(() => '?').join(', ')})`;
+      st.push({ sql: ins, args: c.map(k => r[k] === undefined ? null : r[k]) });
+      if (t === 'memories') st.push({ sql: 'UPDATE memories SET tier = ?, text = ?, starts = ?, ends = ?, status = ?, updated = ?, rev = ? WHERE id = ? AND rev < ?', args: [r.tier, r.text, r.starts, r.ends, r.status, r.updated, r.rev, r.id, r.rev] });
+      if (t === 'proposals' && r.status !== 'pending') st.push({ sql: "UPDATE proposals SET status = ?, decided = ? WHERE id = ? AND status = 'pending'", args: [r.status, r.decided, r.id] });
+    }
+    for (let i = 0; i < st.length; i += 500) await DB.run(st.slice(i, i + 500));
+    if (st.length) await reindex();
+  }
+  return { say, get, add, edit, discard, extend, finish, propose, pending, decide, list, due, log, context, search, reindex, daily, dump, merge, grams };
+})();
+
+// 同步到私有仓库 fortis-data。
+// 训练、日程、饮食：明文 data/fortis.json，统计页直接读。
+// 记忆、对话：在手机上加密后再传，放在 private/ 下，GitHub 上只有密文。口令不上传，也不保存；手机上只存由它算出的钥匙。
+const Sync = (() => {
+  const ITER = 600000, PLAIN = 'data/fortis.json', META = 'private/meta.json';
+  const te = new TextEncoder(), td = new TextDecoder();
+  const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = s => Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0));
+  const hash = async s => b64(new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(s))));
+  const pipe = async (u8, tr) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(tr)).arrayBuffer());
+
+  /* ---------- 加密 ---------- */
+  async function derive(pass, salt, iter) {
+    const base = await crypto.subtle.importKey('raw', te.encode(pass.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+    return b64(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(salt), iterations: iter }, base, 256)));
+  }
+  const importKey = raw => crypto.subtle.importKey('raw', unb64(raw), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  /* 文件路径作为附加数据一起校验：密文被挪到别的文件名下就解不开 */
+  async function seal(rawKey, path, text) {
+    const iv = crypto.getRandomValues(new Uint8Array(12)); const body = await pipe(te.encode(text), new CompressionStream('gzip'));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(path) }, await importKey(rawKey), body);
+    return JSON.stringify({ v: 1, alg: 'AES-256-GCM', zip: 'gzip', iv: b64(iv), ct: b64(new Uint8Array(ct)) });
+  }
+  async function unseal(rawKey, path, json) {
+    const o = JSON.parse(json);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(o.iv), additionalData: te.encode(path) }, await importKey(rawKey), unb64(o.ct));
+    return td.decode(await pipe(new Uint8Array(pt), new DecompressionStream('gzip')));
+  }
+
+  /* ---------- GitHub ---------- */
+  class SyncError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
+  function api(st) {
+    const base = `https://api.github.com/repos/${st.syncRepo || 'novaatlasli/fortis-data'}/contents/`;
+    const call = async (path, opt, accept) => {
+      let r; try { r = await fetch(base + path, Object.assign({ cache: 'no-store' }, opt, { headers: { Authorization: 'Bearer ' + st.syncToken, Accept: accept || 'application/vnd.github.object+json' } })); }
+      catch (e) { throw new SyncError('没连上网，下次再同步'); }
+      if (r.status === 401 || r.status === 403) throw new SyncError('令牌无效或没有这个仓库的权限');
+      return r;
+    };
+    return {
+      async stat(path) { const r = await call(path); if (r.status === 404) return null; if (!r.ok) throw new SyncError(`读取失败（${r.status}）`); return r.json(); },
+      async read(path) { const r = await call(path, {}, 'application/vnd.github.raw+json'); if (r.status === 404) return null; if (!r.ok) throw new SyncError(`读取失败（${r.status}）`); return r.text(); },
+      async write(path, text, sha) {
+        const body = { message: `同步 ${new Date().toISOString().slice(0, 16)}`, content: b64(te.encode(text)) }; if (sha) body.sha = sha;
+        const r = await call(path, { method: 'PUT', body: JSON.stringify(body) });
+        if (r.status === 409 || r.status === 422) throw new SyncError('云端刚被另一台设备改过', 'conflict');
+        if (!r.ok) throw new SyncError(`上传失败（${r.status}）`);
+        return (await r.json()).content.sha;
+      },
+    };
+  }
+  const known = async () => (DB.ok && (await DB.getKv('sync'))) || {};
+  const remember = async k => { if (DB.ok) await DB.putKv('sync', k); };
+
+  /* ---------- 上传 ---------- */
+  const plainText = s => JSON.stringify(Object.assign({}, s, { settings: Object.assign({}, s.settings, { syncToken: '' }) }));
+  let busy = null, blocked = false;
+  function now(state, opt) {
+    if (!state.settings.syncToken) return Promise.resolve({ ok: false, msg: '还没填令牌' });
+    if (!busy) busy = push(state, opt || {}).catch(e => ({ ok: false, code: e.code, msg: e instanceof SyncError ? e.message : '同步出错：' + (e.message || e) })).finally(() => { busy = null; });
+    return busy;
+  }
+  async function push(state, opt) {
+    const g = api(state.settings), k = await known(), text = plainText(state);
+    const cur = await g.stat(PLAIN);
+    // 云端的版本不是这台手机上次传的：先问清楚，不直接覆盖。从 0.3.0 升级上来、以前同步过的，视为同一台
+    if (DB.ok && cur && cur.sha !== k.plain && !(k.plain === undefined && state.lastSync) && !opt.overwrite) { blocked = true; throw new SyncError('云端有另一台设备的记录，请选择恢复或覆盖', 'choose'); }
+    blocked = false;
+    if (!cur || k.plainHash !== await hash(text) || cur.sha !== k.plain) { k.plain = await g.write(PLAIN, text, cur && cur.sha); k.plainHash = await hash(text); await remember(k); }
+    const raw = await Secret.get('dataKey'); if (raw && DB.ok) await pushPrivate(g, k, raw);
+    return { ok: true, msg: '已同步' };
+  }
+  /* 按月分文件，只传有变化的 */
+  async function shards() {
+    const d = await Mem.dump(), out = {}; const month = ts => new Date(ts).toISOString().slice(0, 7);
+    if (d.memories.length || d.proposals.length) out['private/memories.enc'] = { memories: d.memories, proposals: d.proposals };
+    for (const [t, name] of [['messages', 'messages'], ['memory_log', 'memlog']]) for (const r of d[t]) { const p = `private/${name}-${month(r.ts)}.enc`; (out[p] = out[p] || { [t]: [] })[t].push(r); }
+    return out;
+  }
+  async function pushPrivate(g, k, raw) {
+    const out = await shards(); k.priv = k.priv || {};
+    for (const path of Object.keys(out)) {
+      const h = await hash(JSON.stringify(out[path])), last = k.priv[path] || {}; if (last.h === h) continue;
+      const cur = await g.stat(path);
+      if (cur && cur.sha !== last.sha) { // 云端这一份是别的设备写的：先并进本地再传，两边都不会丢
+        const theirs = await g.read(path); let old; try { old = JSON.parse(await unseal(raw, path, theirs)); } catch (e) { throw new SyncError('云端的加密数据用现在的口令解不开'); }
+        await Mem.merge(old); out[path] = (await shards())[path];
+      }
+      const t2 = JSON.stringify(out[path]); const sha = await g.write(path, await seal(raw, path, t2), cur && cur.sha); k.priv[path] = { h: await hash(t2), sha }; await remember(k);
+    }
+  }
+
+  /* ---------- 口令 ---------- */
+  async function setPass(state, pass) {
+    if (pass.length < 8) throw new SyncError('口令至少 8 个字符');
+    const g = api(state.settings); const had = await g.read(META); let raw;
+    if (had) {
+      const m = JSON.parse(had); raw = await derive(pass, m.salt, m.iter);
+      try { if (await unseal(raw, META, JSON.stringify(m.check)) !== 'fortis') throw 0; } catch (e) { throw new SyncError('口令和云端已有数据的不一致'); }
+    } else {
+      const salt = b64(crypto.getRandomValues(new Uint8Array(16))); raw = await derive(pass, salt, ITER);
+      await g.write(META, JSON.stringify({ v: 1, kdf: 'PBKDF2-SHA256', iter: ITER, salt, check: JSON.parse(await seal(raw, META, 'fortis')) }));
+    }
+    if (!(await Secret.set('dataKey', raw))) throw new SyncError('钥匙没能存进手机');
+    const k = await known(); k.priv = {}; await remember(k);
+    return !!had;
+  }
+
+  /* ---------- 恢复 ---------- */
+  async function peek(state) {
+    const t = await api(state.settings).read(PLAIN); if (!t) return null;
+    const s = JSON.parse(t); return { state: s, days: Object.keys(s.logs || {}).length, events: (s.agenda || []).length };
+  }
+  async function pullPlain(state) {
+    const g = api(state.settings), cur = await g.stat(PLAIN), p = await peek(state); if (!p) throw new SyncError('云端还没有记录');
+    const k = await known(); k.plain = cur.sha; k.plainHash = null; await remember(k); blocked = false; return p.state;
+  }
+  async function pullPrivate(state) {
+    const raw = await Secret.get('dataKey'); if (!raw) return 0; const g = api(state.settings);
+    const dir = await g.stat('private'); let n = 0;
+    for (const f of (dir && dir.entries) || []) { if (!f.path.endsWith('.enc')) continue; await Mem.merge(JSON.parse(await unseal(raw, f.path, await g.read(f.path)))); n++; }
+    return n;
+  }
+  let timer = null;
+  function soon(state, done) { if (!state.settings.syncToken || blocked) return; clearTimeout(timer); timer = setTimeout(() => now(state).then(done), 90000); }
+  return { now, soon, setPass, peek, pullPlain, pullPrivate, derive, seal, unseal, get blocked() { return blocked; }, hasKey: async () => !!(await Secret.get('dataKey')) };
 })();
 
 // Fortis app
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 const KEY = 'fortis.v1';
 
 /* ---------- 存储 ---------- */
@@ -834,13 +1215,67 @@ const Store = {
     try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = this.mem; }
     return migrate(s);
   },
-  save(s) {
-    this.mem = s;
-    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* 预览环境可能不允许存储 */ }
-    N.persist(s); N.syncSoon(s, r => { if (r && r.ok) { s.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} } });
-    scheduleWidget();
+  mode: 'local', // db：手机上的正常状态；local：浏览器，或还没迁移过；temp：数据库这次打不开，先记临时本
+  note: '', dirty: false, job: null,
+  save(s) { this.put(s); Sync.soon(s, syncDone); scheduleWidget(); },
+  /* 只存不同步。数据库空闲时立刻写，正在写就等这一轮写完再写一次 */
+  put(s) {
+    this.mem = s; this.dirty = true;
+    if (this.mode === 'db') { if (!this.job) this.job = this.drain(); return; }
+    try { localStorage.setItem(KEY + (this.mode === 'temp' ? '.temp' : ''), JSON.stringify(s)); } catch (e) { /* 预览环境可能不允许存储 */ }
+    if (N.isNative && this.mode === 'local') N.persist(s);
+  },
+  async drain() {
+    try { while (this.dirty) { this.dirty = false; await DB.writeState(this.mem); } this.note = ''; }
+    catch (e) { this.dirty = true; this.note = (e && e.message) || '写入失败'; toast('这次改动没有存上：' + this.note); }
+    this.job = null;
+  },
+  async flush() { if (this.mode !== 'db') return; if (this.job) await this.job; if (this.dirty) { this.job = this.drain(); await this.job; } },
+
+  /* 启动时接上数据库；旧版本的存档自动搬进来 */
+  async init() {
+    if (!N.isNative) return;
+    const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
+    const old = ls.get(KEY) || await N.restore();
+    try {
+      if (!(await DB.open())) throw new Error(DB.err);
+      const inDb = await DB.readState();
+      const token = (await Secret.get('syncToken')) || (old && old.settings && old.settings.syncToken) || '';
+      S = migrate(inDb || (old ? JSON.parse(JSON.stringify(old)) : null)); S.settings.syncToken = token;
+      const temp = inDb && ls.get(KEY + '.temp'); if (temp) mergeTemp(S, temp);
+      await DB.writeState(S);
+      if (!inDb) {
+        const back = migrate(await DB.readState()); back.settings.syncToken = token;
+        if (canon(back) !== canon(S)) throw new Error('搬过来的数据核对不上');
+        if (old) await DB.putKv('migrated', { at: Date.now(), days: Object.keys(S.logs).length });
+      }
+      this.mode = 'db'; this.note = ''; ls.set(KEY + '.db', '1'); if (temp) ls.set(KEY + '.temp', null);
+      if (old && old.settings && old.settings.syncToken && await Secret.set('syncToken', token)) { // 旧存档留作最后的备份，去掉里面的明文令牌
+        old.settings.syncToken = ''; const t = JSON.stringify(old); ls.set(KEY, t); await N.scrubLegacy(t);
+      }
+    } catch (e) {
+      this.note = (e && e.message) || '读取失败';
+      if (ls.get(KEY + '.db')) { // 数据库里已有正式数据，这次却打不开：先记在临时本里，下次打开时并回去
+        this.mode = 'temp'; S = migrate(ls.get(KEY + '.temp') || (old && { settings: old.settings, levels: old.levels }));
+      } else { this.mode = 'local'; S = migrate(old); }
+    }
   },
 };
+/* 临时本里的都是新增内容：逐日并回，不动数据库里原有的 */
+function mergeTemp(s, t) {
+  for (const d of Object.keys(t.logs || {})) {
+    const a = s.logs[d], b = t.logs[d]; if (!a) { s.logs[d] = b; continue; }
+    const m = Object.assign({}, a, b, { sets: Object.assign({}, a.sets, b.sets) });
+    ['food', 'waterLog', 'discomfort'].forEach(k => { if (a[k] || b[k]) m[k] = (a[k] || []).concat(b[k] || []); });
+    ['water', 'protein'].forEach(k => { if (a[k] != null || b[k] != null) m[k] = (a[k] || 0) + (b[k] || 0); });
+    if (a.study && b.study) m.study = { min: a.study.min + b.study.min, breaks: a.study.breaks + b.study.breaks };
+    s.logs[d] = m;
+  }
+  const ids = new Set(s.agenda.map(x => x.id)); (t.agenda || []).forEach(x => { if (!ids.has(x.id)) s.agenda.push(x); });
+  for (const k of ['weekly', 'tests']) for (const i of Object.keys(t[k] || {})) s[k][i] = Object.assign({}, s[k][i], t[k][i]);
+}
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(i => [i, x[i]])) : x);
+const syncDone = r => { if (r && r.ok) { S.lastSync = Date.now(); Store.put(S); } };
 function defaults() {
   const levels = {};
   Object.keys(EX).forEach(k => { if (EX[k].ladder) levels[k] = EX[k].start || 0; });
@@ -858,6 +1293,7 @@ function migrate(s) {
   s.levels = Object.assign(d.levels, s.levels || {});
   s.settings.reminders = Object.assign({ morning: true, train: true, stretch: true, bed: true }, s.settings.reminders || {});
   s.logs = s.logs || {}; s.weekly = s.weekly || {}; s.tests = s.tests || {}; s.levelHistory = s.levelHistory || [];
+  s.agenda = s.agenda || []; s.baseEdit = s.baseEdit || {};
   s.v = 1;
   return s;
 }
@@ -1356,13 +1792,18 @@ function planSet() {
       <p class="muted">改了起床时间后再点一次，并把旧闹钟在手机闹钟里删掉。</p>
       <h3>学习模式</h3><p class="muted">每 ${st.studyMin} 分钟提醒，休息 ${st.breakMin} 分钟。在“学习”页里可以改。</p></section>
     ${voiceSettings()}
+    ${memorySettings()}
     <section class="sheet"><h2>看看不同时段的样子</h2><div class="row wrap">${BANDS.map(b => `<button class="chip ${S.previewBand === b.id ? 'on' : ''}" data-act="preview" data-b="${b.id}">${b.name}</button>`).join('')}
       <button class="chip ${!S.previewBand ? 'on' : ''}" data-act="preview" data-b="">跟随时间</button></div></section>
-    <section class="sheet"><h2>数据</h2><p class="muted">数据存在这台设备上。换设备或清理之前先导出备份。</p>
+    <section class="sheet"><h2>数据</h2><p class="muted">数据存在这台设备上${DB.ok ? `，每天自动备份一次（现有 ${DB.info.backups || 0} 份）` : ''}。换设备或卸载之前先导出备份。</p>
       <div class="row wrap"><button class="btn ghost small" data-act="export">导出备份</button><label class="btn ghost small" style="display:inline-block">导入备份<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
-      <h3>同步到电脑</h3><p class="muted">填一个只能访问 fortis-data 仓库的 GitHub 令牌，打卡后会自动同步，电脑上的统计页就能看到。令牌只存在这台手机上。</p>
+      <p class="muted">备份文件没有加密，里面有日程和记忆，请妥善保管。</p></section>
+    <section class="sheet"><h2>同步</h2><p class="muted">填一个只能访问 fortis-data 仓库的 GitHub 令牌，记录会自动同步，电脑上可以查看。令牌加密存在这台手机上。</p>
       <div class="field"><label>令牌</label><input type="password" autocomplete="off" data-binds="syncToken" value="${st.syncToken ? '••••••••' : ''}" placeholder="github_pat_…"></div>
-      <div class="row wrap"><button class="btn ghost small" data-act="syncNow">现在同步</button><span class="muted">${S.lastSync ? '上次同步 ' + new Date(S.lastSync).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '还没同步过'}</span></div></section>
+      <div class="field"><label>加密口令</label><button class="btn ghost small" data-act="passOpen">${Base.hasKey ? '已设置' : '设置'}</button></div>
+      <p class="muted">记忆和对话加密后才上传，没有口令就只存在手机里。</p>
+      <div class="row wrap"><button class="btn ghost small" data-act="syncNow">现在同步</button><button class="btn ghost small" data-act="syncPull">从云端恢复</button><span class="muted">${S.lastSync ? '上次同步 ' + new Date(S.lastSync).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '还没同步过'}</span></div></section>
+    ${diagSettings()}
     <section class="sheet"><h2>版本</h2><p class="muted">Fortis ${APP_VERSION}${N.isNative ? '' : '（浏览器预览）'}</p>
       ${N.isNative ? '<div class="row wrap"><button class="btn ghost small" data-act="updateCheck">检查更新</button><button class="btn ghost small" data-act="resetBundle">退回安装包版本</button></div>' : ''}</section>`;
 }
@@ -1410,6 +1851,7 @@ function drawModal() {
     root.innerHTML = `<div class="overlay" data-act="closeModal"><div class="panel" data-stop>
       <b>导入备份</b><p>备份里有 ${n} 天的记录。导入会替换这台设备上现在的全部记录。</p>
       <div class="row"><button class="btn ghost" style="flex:1" data-act="closeModal">取消</button><button class="btn go" style="flex:2" data-act="doImport">替换并导入</button></div></div></div>`;
+  } else if (baseModals[modal.kind]) { root.innerHTML = baseModals[modal.kind]();
   } else if (modal.kind === 'agenda') { root.innerHTML = agendaCardHtml();
   } else if (modal.kind === 'base') { root.innerHTML = baseCardHtml();
   } else if (modal.kind === 'food') { root.innerHTML = foodCardHtml();
@@ -1481,7 +1923,7 @@ document.addEventListener('click', e => {
     case 'preview': S.previewBand = el.dataset.b || null; save(); render(); break;
     case 'export': exportData(); break;
     case 'copyExport': try { navigator.clipboard.writeText(modal.txt).then(() => toast('已复制'), () => toast('复制失败，请长按文字手动复制')); } catch (err) { toast('复制失败，请长按文字手动复制'); } break;
-    case 'doImport': S = migrate(modal.data); save(); modal = null; drawModal(); render(); toast('已导入'); break;
+    case 'doImport': { const mem = modal.data.memory; delete modal.data.memory; const t = S.settings.syncToken; S = migrate(modal.data); S.settings.syncToken = t; save(); if (mem && DB.ok) Mem.merge(mem).catch(err => toast('记忆没有导入：' + err.message)); modal = null; drawModal(); render(); N.scheduleDaily(S.settings); scheduleAgenda(); toast('已导入'); break; }
   }
 });
 document.addEventListener('change', e => {
@@ -1490,12 +1932,13 @@ document.addEventListener('change', e => {
   else if (el.dataset.bindw) { const mon = mondayOf(today()); const w = S.weekly[mon] || (S.weekly[mon] = {}); w[el.dataset.bindw] = el.dataset.bindw === 'note' ? el.value : (el.value === '' ? null : +el.value); save(); }
   else if (el.dataset.bindt) { const d = +el.dataset.day; const t = S.tests[d] || (S.tests[d] = {}); t[el.dataset.bindt] = el.dataset.bindt === 'neckTurn' ? el.value : (el.value === '' ? null : +el.value); save(); }
   else if (el.dataset.binds) {
-    if (el.dataset.binds === 'syncToken') { if (el.value && !/^•+$/.test(el.value)) { S.settings.syncToken = el.value.trim(); save(); toast('令牌已保存'); render(); } else if (!el.value) { S.settings.syncToken = ''; save(); render(); } return; }
+    if (el.dataset.binds === 'syncToken') { if (/^•+$/.test(el.value)) return; const t = el.value.trim(); S.settings.syncToken = t; Secret.set('syncToken', t).then(ok => { save(); toast(!t ? '令牌已清除' : ok || !N.isNative ? '令牌已保存' : '令牌没能存进手机，重启后要再填一次'); render(); }); return; }
     if (el.value) { S.settings[el.dataset.binds] = el.value; save(); render(); toast('已保存'); N.scheduleDaily(S.settings); } }
   else if (el.id === 'importFile' && el.files[0]) importData(el.files[0]);
 });
-function exportData() {
-  const txt = JSON.stringify(S); const name = `fortis-backup-${today()}.json`;
+async function exportData() {
+  const o = Object.assign({}, S, { settings: Object.assign({}, S.settings, { syncToken: '' }) }); if (DB.ok) o.memory = await Mem.dump();
+  const txt = JSON.stringify(o); const name = `fortis-backup-${today()}.json`;
   if (N.isNative) { N.exportFile(name, txt).catch(() => { modal = { kind: 'export', txt }; drawModal(); }); return; }
   modal = { kind: 'export', txt }; drawModal();
 }
@@ -1515,8 +1958,7 @@ function swTick() {
   const it = { ex: modal.ex, reps: '' }; const tgt = targetSeconds(it); if (tgt && sec === tgt && !modal.hit) { modal.hit = true; beep(); }
 }
 async function boot() {
-  let fresh = false; try { fresh = !localStorage.getItem(KEY); } catch (e) {}
-  if (fresh) { const r = await N.restore(); if (r) { S = migrate(r); } }
+  await Store.init();
   $('#nav').innerHTML = `<div class="nav-in">${[['today', '今天', I.sun], ['agenda', '日程', I.cal], ['train', '训练', I.dumb], ['rec', '记录', I.chart], ['plan', '计划', I.map]]
     .map(([k, n, ic]) => `<button data-act="tab" data-tab="${k}">${ic}<span>${n}</span></button>`).join('')}</div>`;
   agendaInit(); if (S.study && S.study.running) V.mode = 'study';
@@ -1529,7 +1971,9 @@ async function boot() {
     N.scheduleDaily(S.settings); scheduleWidget(); setTimeout(scheduleAgenda, 1500);
     setTimeout(() => N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，下次打开生效`)), 4000);
     N.onResume(() => { if (!modal) render(); scheduleWidget(); if (S.agendaDay !== today()) { S.agendaDay = today(); scheduleAgenda(); } });
-    N.onPause(() => { if (S.settings.syncToken) N.syncNow(S).then(r => { if (r.ok) { S.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } }); });
+    N.onPause(async () => { await Store.flush(); await DB.dailyBackup(); if (S.settings.syncToken && !Sync.blocked) Sync.now(S).then(syncDone); });
+    if (Store.mode !== 'db') toast('数据库没有打开，记录会先临时保存。详情见 设置 → 诊断'); else if (DB.info.recovered) toast(DB.info.recovered === '空库' ? '数据库损坏且没有备份，已重建' : `数据库损坏，已从备份 ${DB.info.recovered} 恢复`);
+    Mem.daily().then(() => DB.dailyBackup()).catch(() => {});
     N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; V.agDate = null; render(); } else if (Date.now() - (window.__lastBack || 0) < 2000) N.exitApp(); else { window.__lastBack = Date.now(); toast('再滑一次退出'); } });
   }
 }
@@ -1603,6 +2047,7 @@ function renderMode(b) {
   if (V.mode === 'guide') return modeGuide();
   if (V.mode === 'follow') return modeFollow();
   if (V.mode === 'followPick') return modeFollowPick();
+  if (V.mode === 'memory') return modeMemory();
   return '';
 }
 const modeTop = title => `<div class="mode-top"><button class="icon-btn" data-act="modeClose" aria-label="返回">${I.back}</button><span>${title}</span><span style="width:38px"></span></div>`;
@@ -1940,7 +2385,7 @@ document.addEventListener('click', e => {
     case 'dLevel': modal.level = +el.dataset.l; modal.note = ($('#dNote') || {}).value; drawModal(); break;
     case 'dSave': { const l = logOf(today(), true); (l.discomfort = l.discomfort || []).push({ part: modal.part, level: modal.level, note: ($('#dNote') || {}).value || '', t: Date.now() }); save(); modal = null; drawModal(); render(); toast('记下了，按建议调整今天的动作'); break; }
     case 'alarmSet': N.setAlarm(S.settings.wake).then(() => toast(`已在手机闹钟里设好 ${S.settings.wake} 的闹钟`), err => toast(err.message || '设置失败')); break;
-    case 'syncNow': N.syncNow(S).then(r => { if (r.ok) { S.lastSync = Date.now(); save(); } toast(r.msg); render(); }); break;
+    case 'syncNow': syncTap(); break;
     case 'updateCheck': toast('正在检查更新…'); N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，重新打开应用生效`)).then(() => {}); break;
     case 'resetBundle': N.resetBundle().then(() => toast('已退回安装包自带的版本，重新打开应用生效')); break;
     case 'remind': { const r = S.settings.reminders; r[el.dataset.k] = !r[el.dataset.k]; save(); N.scheduleDaily(S.settings); render(); break; }
@@ -2364,7 +2809,7 @@ async function scheduleAgenda() {
     list.push({ id: id++, title: x.tt, body: x.td || '', schedule: { on: { hour: Math.floor(((at % 1440) + 1440) % 1440 / 60), minute: ((at % 60) + 60) % 60 }, allowWhileIdle: true } }); });
   const ok = list.length ? await N.permission() : true; if (!ok) return;
   if (list.length) await ln.schedule({ notifications: list.slice(0, 300).map(n => Object.assign(n, { smallIcon: 'ic_stat_fortis' })) }).catch(() => {});
-  S.agendaNids = list.map(n => n.id); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} N.persist(S);
+  S.agendaNids = list.map(n => n.id); Store.put(S);
 }
 
 /* ---------- 饮食打卡 ---------- */
@@ -2428,51 +2873,65 @@ function addWater(ml) {
 }
 
 /* ---------- 离线语音 ---------- */
-const ASR = { url: 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/', files: [['model.int8.onnx', 239233841], ['tokens.txt', 315894]] };
+const ASR = {
+  files: [['model.int8.onnx', 239233841], ['tokens.txt', 315894]],
+  sources: { cn: ['国内源', 'https://www.modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/resolve/master/'],
+    intl: ['国际源', 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/'] },
+};
 const Voice = { state: 'none', pct: 0, err: '' };
 async function voiceInit() {
   const sp = N.P('Speech'), fs = N.P('Filesystem');
   if (!sp || !fs) { Voice.state = (window.SpeechRecognition || window.webkitSpeechRecognition) ? 'web' : 'none'; return; }
   try {
-    for (const [f, size] of ASR.files) { const st = await fs.stat({ path: 'asr/' + f, directory: 'DATA' }); if (+st.size < size * 0.98) throw 0; }
+    for (const [f, size] of ASR.files) { const st = await fs.stat({ path: 'asr/' + f, directory: 'DATA' }); if (+st.size !== size) throw 0; }
   } catch (e) { Voice.state = 'nofile'; return; }
   Voice.state = 'loading'; rerenderVoice();
   try {
-    const u = async f => (await fs.getUri({ path: 'asr/' + f, directory: 'DATA' })).uri;
-    await sp.load({ model: await u('model.int8.onnx'), tokens: await u('tokens.txt') }); Voice.state = 'ready';
+    const u = async f => (await fs.getUri({ path: 'asr/' + f, directory: 'DATA' })).uri; const t0 = Date.now();
+    await sp.load({ model: await u('model.int8.onnx'), tokens: await u('tokens.txt') }); Voice.state = 'ready'; Voice.loadMs = Date.now() - t0;
   } catch (e) { Voice.state = 'error'; Voice.err = (e && e.message) || '加载失败'; }
   rerenderVoice();
 }
-async function voiceDownload() {
-  const fs = N.P('Filesystem'); if (!fs || Voice.state === 'downloading') return;
-  Voice.state = 'downloading'; Voice.pct = 0; rerenderVoice();
-  const total = ASR.files.reduce((a, f) => a + f[1], 0); let done = 0, cur = 0;
-  const h = await fs.addListener('progress', p => { cur = p.bytes || 0; Voice.pct = Math.min(99, Math.round((done + cur) / total * 100)); const el = $('#vPct'); if (el) el.textContent = Voice.pct + '%'; });
+async function voiceDownload(src) {
+  const fs = N.P('Filesystem'), sp = N.P('Speech'); if (!fs || Voice.state === 'downloading') return;
+  Voice.state = 'downloading'; Voice.pct = 0; Voice.err = ''; rerenderVoice();
+  const total = ASR.files.reduce((a, f) => a + f[1], 0); let done = 0;
+  const h = await fs.addListener('progress', p => showVoicePct(Math.min(99, Math.round((done + (p.bytes || 0)) / total * 100))));
   try {
-    for (const [f, size] of ASR.files) {
-      cur = 0; await fs.downloadFile({ url: ASR.url + f, path: 'asr/' + f, directory: 'DATA', progress: true, recursive: true });
-      const st = await fs.stat({ path: 'asr/' + f, directory: 'DATA' }); if (+st.size < size * 0.98) throw new Error('文件不完整');
-      done += size;
-    }
-    h && h.remove && h.remove(); await voiceInit(); if (Voice.state === 'ready') toast('离线语音可以用了');
-  } catch (e) { h && h.remove && h.remove(); Voice.state = 'nofile'; Voice.err = '下载没完成：' + ((e && e.message) || '网络断了') + '。再点一次会重新下。'; rerenderVoice(); }
+    for (const [f, size] of ASR.files) { await fs.downloadFile({ url: ASR.sources[src][1] + f, path: 'asr/' + f, directory: 'DATA', progress: true, recursive: true }); done += size; }
+    if (!(await sp.verify()).ok) throw new Error('文件不完整');
+    await voiceInit(); if (Voice.state === 'ready') toast('离线语音已就绪');
+  } catch (e) { Voice.state = 'nofile'; Voice.err = `下载没有完成（${(e && e.message) || '网络中断'}）。可以换一个下载源，或从文件导入。`; rerenderVoice(); }
+  h && h.remove && h.remove();
 }
+async function voiceImport() {
+  const sp = N.P('Speech'); if (!sp || Voice.state === 'importing') return;
+  const h = await sp.addListener('import', p => { if (Voice.state !== 'importing') { Voice.state = 'importing'; Voice.err = ''; rerenderVoice(); } showVoicePct(p.pct); });
+  try {
+    const r = await sp.importFiles(); Voice.state = 'nofile'; const nm = { 'model.int8.onnx': '模型', 'tokens.txt': '词表' };
+    if (!r.picked) Voice.err = '';
+    else if (r.missing.length) Voice.err = [r.saved.length ? `已导入${r.saved.map(x => nm[x]).join('、')}` : '', r.bad.length ? `无法识别：${r.bad.join('、')}（文件不完整或选错）` : '', `还缺${r.missing.map(x => `${nm[x]} ${x}`).join('、')}`].filter(Boolean).join('；') + '。';
+    if (r.picked && !r.missing.length) { await voiceInit(); if (Voice.state === 'ready') toast('离线语音已就绪'); } else rerenderVoice();
+  } catch (e) { Voice.state = 'nofile'; Voice.err = '导入没有完成：' + ((e && e.message) || ''); rerenderVoice(); }
+  h && h.remove && h.remove();
+}
+function showVoicePct(p) { Voice.pct = p; const el = $('#vPct'); if (el) el.textContent = p + '%'; }
 async function voiceDelete() {
   const fs = N.P('Filesystem'); if (!fs) return;
   for (const [f] of ASR.files) await fs.deleteFile({ path: 'asr/' + f, directory: 'DATA' }).catch(() => {});
-  Voice.state = 'nofile'; render(); toast('已删除语音模型');
+  Voice.state = 'nofile'; Voice.err = ''; render(); toast('已删除语音模型');
 }
 function rerenderVoice() { if (V.tab === 'plan' && V.planSub === 'set' && !modal && !V.mode) render(); }
 function voiceSettings() {
   const st = Voice.state; let body;
-  if (st === 'none') body = '<p class="muted">装上 0.3.0 以后的安装包才有离线语音。</p>';
+  if (st === 'none') body = '<p class="muted">安装安卓应用后可用。</p>';
   else if (st === 'web') body = '<p class="muted">浏览器里用的是浏览器自带的语音识别，要联网。手机上用离线模型。</p>';
-  else if (st === 'nofile') body = `<p class="muted">模型约 240 MB，下一次就行，之后不联网也能听写。建议连 Wi-Fi。下载时可以切到别的页面，别关掉应用。</p>
-      ${Voice.err ? `<p class="warn-t">${esc(Voice.err)}</p>` : ''}<button class="btn go small" data-act="vDown">下载离线语音模型</button>`;
-  else if (st === 'downloading') body = `<p>正在下载 <b id="vPct">${Voice.pct}%</b></p><p class="muted">别关掉应用。</p>`;
+  else if (st === 'nofile') body = `<p class="muted">模型约 240 MB，只需下载一次，之后断网也能听写。建议连接 Wi-Fi，下载时不要关闭应用。</p>
+      ${Voice.err ? `<p class="warn-t">${esc(Voice.err)}</p>` : ''}<div class="row wrap"><button class="btn go small" data-act="vDown" data-src="cn">从国内源下载</button><button class="btn ghost small" data-act="vDown" data-src="intl">从国际源下载</button><button class="btn ghost small" data-act="vImport">从文件导入</button></div>`;
+  else if (st === 'downloading' || st === 'importing') body = `<p>${st === 'importing' ? '正在导入' : '正在下载'} <b id="vPct">${Voice.pct}%</b></p><p class="muted">完成前不要关闭应用。</p>`;
   else if (st === 'loading') body = '<p class="muted">正在加载模型，几秒钟。</p>';
   else if (st === 'ready') body = '<p class="muted">已就绪。在日程和饮食打卡的输入框旁边，按住麦克风说话，松开就识别。</p><button class="btn ghost small" data-act="vDel">删除模型（腾出 240 MB）</button>';
-  else body = `<p class="warn-t">${esc(Voice.err)}</p><button class="btn ghost small" data-act="vDel">删掉重新下载</button>`;
+  else body = `<p class="warn-t">${esc(Voice.err)}</p><button class="btn ghost small" data-act="vDel">删除模型</button>`;
   return `<section class="sheet"><h2>离线语音</h2>${body}</section>`;
 }
 const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
@@ -2578,7 +3037,8 @@ document.addEventListener('click', e => {
     case 'waterCustom': case 'waterCustomSub': { const v = +($('#waterCustom').value || 0); if (v > 0) { addWater(a === 'waterCustom' ? v : -v); modal = null; drawModal(); render(); } break; }
     case 'waterUndoLast': { const l = logOf(today(), true); const x = (l.waterLog || []).pop(); if (x) { l.water = Math.max(0, (l.water || 0) - x); save(); toast(`撤销了 ${x > 0 ? '+' : ''}${x} ml`); } modal = null; drawModal(); render(); break; }
     // 语音
-    case 'vDown': voiceDownload(); break;
+    case 'vDown': voiceDownload(el.dataset.src); break;
+    case 'vImport': voiceImport(); break;
     case 'vDel': voiceDelete(); break;
   }
 });
@@ -2623,5 +3083,151 @@ document.addEventListener('touchend', e => {
   V[key] = list[j][0]; render(); window.scrollTo(0, 0);
   const m = $('#main'); m.classList.remove('slide-l', 'slide-r'); void m.offsetWidth; m.classList.add(dir > 0 ? 'slide-l' : 'slide-r');
 }, { passive: true });
+
+// 数据底层的界面：记忆、同步口令、诊断。功能页，等界面按设计稿重做时一起换。
+const Base = { hasKey: false, tier: 'core', data: null, diag: null, hits: null, q: '', counts: null };
+Object.assign(I, {
+  mem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h11a2 2 0 0 1 2 2v16l-6.5-3.5L6 21V3Z"/><path d="M10 8h5M10 12h5"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>',
+});
+
+/* ---------- 错误留底：只存在手机里，复制诊断信息时带上最近几条 ---------- */
+const Errs = {
+  list() { try { return JSON.parse(localStorage.getItem('fortis.errors') || '[]'); } catch (e) { return []; } },
+  add(msg) { try { const l = this.list(); l.push([Date.now(), String(msg).slice(0, 300)]); localStorage.setItem('fortis.errors', JSON.stringify(l.slice(-20))); } catch (e) {} },
+};
+window.addEventListener('error', e => Errs.add(`${e.message} @${e.lineno}:${e.colno}`));
+window.addEventListener('unhandledrejection', e => Errs.add((e.reason && (e.reason.message || e.reason)) || '未处理的错误'));
+
+/* ---------- 设置里的卡片 ---------- */
+function memorySettings() {
+  if (!DB.ok) return '';
+  if (!Base.counts) loadCounts();
+  const c = Base.counts || {};
+  return `<section class="sheet"><h2>记忆</h2><p class="muted">永久 ${c.core || 0} 条，阶段 ${c.stage || 0} 条，日常 ${c.daily || 0} 条${c.pending ? `，待确认 ${c.pending} 条` : ''}。</p>
+    <button class="btn ghost small ib" data-act="memOpen">${I.mem}<span>管理记忆</span></button></section>`;
+}
+async function loadCounts() {
+  Base.counts = {};
+  try {
+    (await DB.all("SELECT tier, COUNT(*) AS n FROM memories WHERE status = 'active' GROUP BY tier")).forEach(r => { Base.counts[r.tier] = r.n; });
+    Base.counts.pending = (await DB.one("SELECT COUNT(*) AS n FROM proposals WHERE status = 'pending'")).n; Base.hasKey = await Sync.hasKey(); await DB.refresh();
+  } catch (e) {}
+  rerenderVoice();
+}
+function diagRows() {
+  const d = Base.diag || {}, yes = (v, a, b) => v === undefined ? '' : v ? a : b;
+  const db = Store.mode === 'db' ? `正常，${(DB.info.bytes / 1048576).toFixed(1)} MB，备份 ${DB.info.backups} 份` : `没有打开：${Store.note}`;
+  const voice = { none: '不可用', web: '浏览器', nofile: '未下载', downloading: '下载中', importing: '导入中', loading: '加载中', ready: `已就绪${Voice.loadMs ? `，加载 ${(Voice.loadMs / 1000).toFixed(1)} 秒` : ''}`, error: '出错：' + Voice.err }[Voice.state];
+  return [['手机', d.phone], ['系统', d.android ? `安卓 ${d.android}（${d.sdk}）` : ''], ['版本', `应用 ${APP_VERSION}，安装包 ${d.shell || ''}（${d.build || ''}）`], ['网页组件', d.webview], ['内存', d.ramGb ? `${d.ramGb} GB，剩余空间 ${d.freeGb} GB` : ''],
+    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制')], ['数据库', db], ['离线语音', voice]].filter(r => r[1]);
+}
+function diagSettings() {
+  if (!N.isNative) return '';
+  if (!Base.diag) { Base.diag = {}; N.diag().then(d => { Base.diag = d || {}; rerenderVoice(); }); }
+  return `<section class="sheet"><h2>诊断</h2>${diagRows().map(([k, v]) => `<div class="kvr"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}
+    <div class="row wrap" style="margin-top:12px"><button class="btn go small" data-act="diagCopy">复制诊断信息</button><button class="btn ghost small" data-act="notifyTest">测试通知</button><button class="btn ghost small" data-act="sysOpen" data-p="notify">通知设置</button><button class="btn ghost small" data-act="sysOpen" data-p="app">应用信息</button></div></section>`;
+}
+async function diagText() {
+  Base.diag = (await N.diag()) || {}; if (DB.ok) await DB.refresh();
+  const errs = Errs.list().slice(-5).map(([t, m]) => `${new Date(t).toLocaleString('zh-CN')} ${m}`);
+  const mig = DB.ok && await DB.getKv('migrated'); const rows = diagRows(); if (mig) rows.push(['旧数据', `已迁移 ${mig.days} 天`]);
+  return ['Fortis 诊断信息 ' + new Date().toLocaleString('zh-CN'), ...rows.map(r => r.join('：')), errs.length ? '最近的错误：\n' + errs.join('\n') : '最近的错误：无'].join('\n');
+}
+
+/* ---------- 记忆页 ---------- */
+const memTabs = () => [['core', '永久'], ['stage', '阶段'], ['daily', '日常'], ['pending', `待确认${Base.counts && Base.counts.pending ? ' ' + Base.counts.pending : ''}`], ['log', '改动记录']];
+const dt = ts => { const d = new Date(ts); return `${ymd(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const span = m => m.starts ? `${m.starts} 至 ${m.ends}` : '';
+async function memLoad() {
+  const t = Base.tier;
+  try { Base.data = t === 'pending' ? await Mem.pending() : t === 'log' ? await Mem.log(Date.now() - 30 * 864e5) : await Mem.list(t); } catch (e) { Base.data = []; toast('读取失败：' + e.message); }
+  await loadCounts(); if (V.mode === 'memory' && Base.tier === t) render();
+}
+function modeMemory() {
+  const t = Base.tier, L = Base.hits || Base.data || [], d0 = today();
+  const row = m => {
+    if (m.kind === 'msg') return `<div class="mrow"><p>${esc(m.text)}</p><span class="muted">对话　${dt(m.ts)}</span></div>`;
+    const late = m.tier === 'stage' && m.status === 'active' && m.ends < d0;
+    return `<button class="mrow" data-act="memEdit" data-id="${m.id}"><p>${esc(m.text)}</p><span class="muted">${[Base.hits ? TIERS[m.tier] : '', span(m), m.status === 'archived' ? '已归档' : m.status === 'done' ? '已结束' : '', `${ymd(new Date(m.updated))} 更新`].filter(Boolean).join('　')}</span>${late ? '<span class="warn-t">已到期</span>' : ''}</button>`;
+  };
+  const pend = p => { const n = p.data; return `<div class="mrow"><b>${MEM_OPS[p.op]}　${TIERS[n.tier || p.old_tier] || ''}</b>${p.op !== 'add' ? `<p class="muted">原内容：${esc(p.old_text)}</p>` : ''}${p.op !== 'void' ? `<p>${esc(n.text || p.old_text)}</p>` : ''}${n.ends ? `<span class="muted">${esc(n.starts || '')} 至 ${esc(n.ends)}</span>` : ''}${p.reason ? `<p class="muted">依据：${esc(p.reason)}</p>` : ''}
+      <div class="row" style="margin-top:8px"><button class="btn go small" data-act="memYes" data-id="${p.id}">确认</button><button class="btn ghost small" data-act="memNo" data-id="${p.id}">忽略</button></div></div>`; };
+  const logr = g => { const a = g.after && JSON.parse(g.after), b = g.before && JSON.parse(g.before); return `<div class="mrow"><b>${MEM_OPS[g.op]}　${TIERS[(a || b).tier]}</b>${b && a && b.text !== a.text ? `<p class="muted">改前：${esc(b.text)}</p>` : ''}<p>${esc((a || b).text)}</p><span class="muted">${{ user: '本人', eva: 'Eva', app: '自动' }[g.actor]}　${dt(g.ts)}</span></div>`; };
+  const f = Base.hits ? row : t === 'pending' ? pend : t === 'log' ? logr : row;
+  return `${modeTop('记忆')}<div class="tabs-sub">${memTabs().map(([k, n]) => `<button class="chip ${t === k && !Base.hits ? 'on' : ''}" data-act="memTab" data-k="${k}">${n}</button>`).join('')}</div>
+    <section class="sheet"><div class="row"><input id="memQ" class="ta" style="flex:1;height:40px" type="search" placeholder="搜索" value="${esc(Base.q)}"><button class="btn ghost small ib" data-act="memFind">${I.search}<span>搜索</span></button></div></section>
+    <section class="sheet">${L.length ? L.map(f).join('') : `<p class="muted">${Base.hits ? '没有找到相关内容' : Base.data ? '暂无内容' : '正在读取'}</p>`}</section>
+    ${TIERS[t] && !Base.hits ? '<button class="btn go block" data-act="memNew">新建记忆</button>' : ''}`;
+}
+const baseModals = {
+  mem() {
+    const m = modal.m; return `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><div class="spread"><b>${m.id ? '编辑记忆' : '新建记忆'}</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
+      <div class="seg2">${Object.keys(TIERS).map(k => `<button class="chip ${m.tier === k ? 'on' : ''}" data-act="memTier" data-k="${k}">${TIERS[k]}</button>`).join('')}</div>
+      <textarea id="memText" class="ta" rows="4" style="margin-top:10px" placeholder="内容">${esc(m.text || '')}</textarea>
+      ${m.tier === 'stage' ? `<div class="field"><label>开始</label><input type="date" id="memS" value="${m.starts || today()}"></div><div class="field"><label>结束</label><input type="date" id="memE" value="${m.ends || addDays(today(), 30)}"></div>` : ''}
+      ${m.id ? `<div class="row wrap" style="margin-top:10px">${m.tier === 'stage' ? '<button class="btn ghost small" data-act="memDone">结束</button>' : ''}<button class="btn ghost small" data-act="memVoid">作废</button></div>` : ''}
+      <button class="btn go block" style="margin-top:12px" data-act="memSave">保存</button></div></div>`;
+  },
+  pass() {
+    return `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><div class="spread"><b>加密口令</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
+      <p class="muted">记忆和对话用这个口令加密后上传。口令不会保存，忘记后无法解开云端的数据，手机里的数据不受影响。换手机恢复时要输入同一个口令。</p>
+      <div class="field"><label>口令</label><input type="password" id="pass1" autocomplete="new-password" placeholder="至少 8 个字符"></div>
+      <div class="field"><label>再次输入</label><input type="password" id="pass2" autocomplete="new-password"></div>
+      <button class="btn go block" style="margin-top:12px" data-act="passSave" ${modal.busy ? 'disabled' : ''}>${modal.busy ? '正在验证' : '保存'}</button></div></div>`;
+  },
+  pull() {
+    const p = modal.p; return `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><b>${modal.choose ? '云端有另一台设备的记录' : '从云端恢复'}</b>
+      <p>云端有 ${p.days} 天记录、${p.events} 条日程；这台手机有 ${Object.keys(S.logs).length} 天记录、${S.agenda.length} 条日程。</p>
+      <p class="muted">恢复会用云端的训练、饮食、日程替换这台手机上的。记忆和对话只会合并，不会覆盖。</p>
+      <button class="btn go block" data-act="pullDo">用云端的替换本机</button>${modal.choose ? '<button class="btn ghost block" style="margin-top:8px" data-act="pushDo">用本机的覆盖云端</button>' : ''}
+      <button class="btn ghost block" style="margin-top:8px" data-act="closeModal">取消</button></div></div>`;
+  },
+  text() {
+    return `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><div class="spread"><b>诊断信息</b><button class="btn ghost small" data-act="closeModal">关闭</button></div>
+      <p class="muted">长按文字全选并复制。</p><textarea readonly rows="12" class="ta" style="font-size:12px">${esc(modal.txt)}</textarea></div></div>`;
+  },
+};
+async function syncTap(opt) {
+  toast('正在同步'); const r = await Sync.now(S, opt); if (r.ok) syncDone(r);
+  if (r.code === 'choose') { await pullOpen(true); return; }
+  toast(r.msg); if (!modal) render();
+}
+async function pullOpen(choose) {
+  if (!S.settings.syncToken) { toast('还没填令牌'); return; }
+  try { const p = await Sync.peek(S); if (!p) { toast('云端还没有记录'); return; } modal = { kind: 'pull', p, choose }; drawModal(); } catch (e) { toast(e.message); }
+}
+/* 弹窗重画前，先把正在填的内容收回来 */
+function memForm() { const m = modal.m; m.text = $('#memText').value; if ($('#memS')) { m.starts = $('#memS').value; m.ends = $('#memE').value; } return m; }
+const memAct = async (fn, msg) => { try { await fn(); modal = null; drawModal(); toast(msg); await memLoad(); } catch (e) { toast(e.message); } };
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  if (el.classList.contains('overlay') && e.target !== el) return;
+  switch (el.dataset.act) {
+    case 'planSub': if (el.dataset.k === 'set') { Base.counts = null; Base.diag = null; render(); } break;
+    case 'settings': Base.counts = null; Base.diag = null; render(); break;
+    case 'memOpen': V.mode = 'memory'; Base.tier = 'core'; Base.hits = null; Base.q = ''; Base.data = null; render(); window.scrollTo(0, 0); memLoad(); break;
+    case 'memTab': Base.tier = el.dataset.k; Base.hits = null; Base.q = ''; Base.data = null; render(); memLoad(); break;
+    case 'memFind': { Base.q = $('#memQ').value.trim(); try { Base.hits = Base.q ? await Mem.search(Base.q) : null; } catch (err) { toast('搜索失败：' + err.message); } render(); break; }
+    case 'memNew': modal = { kind: 'mem', m: { tier: Base.tier } }; drawModal(); break;
+    case 'memEdit': modal = { kind: 'mem', m: await Mem.get(el.dataset.id) }; drawModal(); break;
+    case 'memTier': memForm().tier = el.dataset.k; drawModal(); break;
+    case 'memSave': { const m = memForm(); if (m.tier === 'stage') { m.starts = m.starts || today(); m.ends = m.ends || addDays(today(), 30); } const d = { tier: m.tier, text: m.text, starts: m.starts, ends: m.ends }; memAct(() => m.id ? Mem.edit(m.id, d) : Mem.add(d), '已保存'); break; }
+    case 'memVoid': { const id = modal.m.id; memAct(() => Mem.discard(id), '已作废，旧内容可在改动记录里查看'); break; }
+    case 'memDone': { const id = modal.m.id; memAct(() => Mem.finish(id), '已结束'); break; }
+    case 'memYes': case 'memNo': try { await Mem.decide(el.dataset.id, el.dataset.act === 'memYes'); } catch (err) { toast(err.message); } memLoad(); break;
+    case 'passOpen': if (!S.settings.syncToken) { toast('先填令牌'); break; } if (!DB.ok) { toast('安装应用后可用'); break; } modal = { kind: 'pass' }; drawModal(); break;
+    case 'passSave': { const a = $('#pass1').value, b = $('#pass2').value; if (a !== b) { toast('两次输入不一致'); break; } if (a.length < 8) { toast('口令至少 8 个字符'); break; }
+      modal.busy = true; drawModal(); try { const had = await Sync.setPass(S, a); Base.hasKey = true; modal = null; drawModal(); render(); toast(had ? '口令正确，已启用加密同步' : '已启用加密同步'); syncTap(); } catch (err) { modal = { kind: 'pass' }; drawModal(); toast(err.message); } break; }
+    case 'syncPull': pullOpen(false); break;
+    case 'pullDo': { modal = null; drawModal(); toast('正在恢复'); try { const t = S.settings.syncToken, s = await Sync.pullPlain(S); S = migrate(s); S.settings.syncToken = t; S.lastSync = Date.now(); Store.put(S); const n = await Sync.pullPrivate(S); N.scheduleDaily(S.settings); scheduleAgenda(); render(); toast(n ? '已恢复，记忆已合并' : '已恢复'); } catch (err) { toast(err.message || '恢复失败'); } break; }
+    case 'pushDo': modal = null; drawModal(); syncTap({ overwrite: true }); break;
+    case 'diagCopy': { const txt = await diagText(); try { await navigator.clipboard.writeText(txt); toast('已复制，可以粘贴到微信'); } catch (err) { modal = { kind: 'text', txt }; drawModal(); } break; }
+    case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
+    case 'sysOpen': N.openSettings(el.dataset.p); break;
+  }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'memQ') document.querySelector('[data-act="memFind"]').click(); });
 
 boot();</script></body></html>

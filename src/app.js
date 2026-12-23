@@ -1,5 +1,5 @@
 // Fortis app
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 const KEY = 'fortis.v1';
 
 /* ---------- 存储 ---------- */
@@ -10,13 +10,67 @@ const Store = {
     try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = this.mem; }
     return migrate(s);
   },
-  save(s) {
-    this.mem = s;
-    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* 预览环境可能不允许存储 */ }
-    N.persist(s); N.syncSoon(s, r => { if (r && r.ok) { s.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} } });
-    scheduleWidget();
+  mode: 'local', // db：手机上的正常状态；local：浏览器，或还没迁移过；temp：数据库这次打不开，先记临时本
+  note: '', dirty: false, job: null,
+  save(s) { this.put(s); Sync.soon(s, syncDone); scheduleWidget(); },
+  /* 只存不同步。数据库空闲时立刻写，正在写就等这一轮写完再写一次 */
+  put(s) {
+    this.mem = s; this.dirty = true;
+    if (this.mode === 'db') { if (!this.job) this.job = this.drain(); return; }
+    try { localStorage.setItem(KEY + (this.mode === 'temp' ? '.temp' : ''), JSON.stringify(s)); } catch (e) { /* 预览环境可能不允许存储 */ }
+    if (N.isNative && this.mode === 'local') N.persist(s);
+  },
+  async drain() {
+    try { while (this.dirty) { this.dirty = false; await DB.writeState(this.mem); } this.note = ''; }
+    catch (e) { this.dirty = true; this.note = (e && e.message) || '写入失败'; toast('这次改动没有存上：' + this.note); }
+    this.job = null;
+  },
+  async flush() { if (this.mode !== 'db') return; if (this.job) await this.job; if (this.dirty) { this.job = this.drain(); await this.job; } },
+
+  /* 启动时接上数据库；旧版本的存档自动搬进来 */
+  async init() {
+    if (!N.isNative) return;
+    const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
+    const old = ls.get(KEY) || await N.restore();
+    try {
+      if (!(await DB.open())) throw new Error(DB.err);
+      const inDb = await DB.readState();
+      const token = (await Secret.get('syncToken')) || (old && old.settings && old.settings.syncToken) || '';
+      S = migrate(inDb || (old ? JSON.parse(JSON.stringify(old)) : null)); S.settings.syncToken = token;
+      const temp = inDb && ls.get(KEY + '.temp'); if (temp) mergeTemp(S, temp);
+      await DB.writeState(S);
+      if (!inDb) {
+        const back = migrate(await DB.readState()); back.settings.syncToken = token;
+        if (canon(back) !== canon(S)) throw new Error('搬过来的数据核对不上');
+        if (old) await DB.putKv('migrated', { at: Date.now(), days: Object.keys(S.logs).length });
+      }
+      this.mode = 'db'; this.note = ''; ls.set(KEY + '.db', '1'); if (temp) ls.set(KEY + '.temp', null);
+      if (old && old.settings && old.settings.syncToken && await Secret.set('syncToken', token)) { // 旧存档留作最后的备份，去掉里面的明文令牌
+        old.settings.syncToken = ''; const t = JSON.stringify(old); ls.set(KEY, t); await N.scrubLegacy(t);
+      }
+    } catch (e) {
+      this.note = (e && e.message) || '读取失败';
+      if (ls.get(KEY + '.db')) { // 数据库里已有正式数据，这次却打不开：先记在临时本里，下次打开时并回去
+        this.mode = 'temp'; S = migrate(ls.get(KEY + '.temp') || (old && { settings: old.settings, levels: old.levels }));
+      } else { this.mode = 'local'; S = migrate(old); }
+    }
   },
 };
+/* 临时本里的都是新增内容：逐日并回，不动数据库里原有的 */
+function mergeTemp(s, t) {
+  for (const d of Object.keys(t.logs || {})) {
+    const a = s.logs[d], b = t.logs[d]; if (!a) { s.logs[d] = b; continue; }
+    const m = Object.assign({}, a, b, { sets: Object.assign({}, a.sets, b.sets) });
+    ['food', 'waterLog', 'discomfort'].forEach(k => { if (a[k] || b[k]) m[k] = (a[k] || []).concat(b[k] || []); });
+    ['water', 'protein'].forEach(k => { if (a[k] != null || b[k] != null) m[k] = (a[k] || 0) + (b[k] || 0); });
+    if (a.study && b.study) m.study = { min: a.study.min + b.study.min, breaks: a.study.breaks + b.study.breaks };
+    s.logs[d] = m;
+  }
+  const ids = new Set(s.agenda.map(x => x.id)); (t.agenda || []).forEach(x => { if (!ids.has(x.id)) s.agenda.push(x); });
+  for (const k of ['weekly', 'tests']) for (const i of Object.keys(t[k] || {})) s[k][i] = Object.assign({}, s[k][i], t[k][i]);
+}
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(i => [i, x[i]])) : x);
+const syncDone = r => { if (r && r.ok) { S.lastSync = Date.now(); Store.put(S); } };
 function defaults() {
   const levels = {};
   Object.keys(EX).forEach(k => { if (EX[k].ladder) levels[k] = EX[k].start || 0; });
@@ -34,6 +88,7 @@ function migrate(s) {
   s.levels = Object.assign(d.levels, s.levels || {});
   s.settings.reminders = Object.assign({ morning: true, train: true, stretch: true, bed: true }, s.settings.reminders || {});
   s.logs = s.logs || {}; s.weekly = s.weekly || {}; s.tests = s.tests || {}; s.levelHistory = s.levelHistory || [];
+  s.agenda = s.agenda || []; s.baseEdit = s.baseEdit || {};
   s.v = 1;
   return s;
 }
@@ -532,13 +587,18 @@ function planSet() {
       <p class="muted">改了起床时间后再点一次，并把旧闹钟在手机闹钟里删掉。</p>
       <h3>学习模式</h3><p class="muted">每 ${st.studyMin} 分钟提醒，休息 ${st.breakMin} 分钟。在“学习”页里可以改。</p></section>
     ${voiceSettings()}
+    ${memorySettings()}
     <section class="sheet"><h2>看看不同时段的样子</h2><div class="row wrap">${BANDS.map(b => `<button class="chip ${S.previewBand === b.id ? 'on' : ''}" data-act="preview" data-b="${b.id}">${b.name}</button>`).join('')}
       <button class="chip ${!S.previewBand ? 'on' : ''}" data-act="preview" data-b="">跟随时间</button></div></section>
-    <section class="sheet"><h2>数据</h2><p class="muted">数据存在这台设备上。换设备或清理之前先导出备份。</p>
+    <section class="sheet"><h2>数据</h2><p class="muted">数据存在这台设备上${DB.ok ? `，每天自动备份一次（现有 ${DB.info.backups || 0} 份）` : ''}。换设备或卸载之前先导出备份。</p>
       <div class="row wrap"><button class="btn ghost small" data-act="export">导出备份</button><label class="btn ghost small" style="display:inline-block">导入备份<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
-      <h3>同步到电脑</h3><p class="muted">填一个只能访问 fortis-data 仓库的 GitHub 令牌，打卡后会自动同步，电脑上的统计页就能看到。令牌只存在这台手机上。</p>
+      <p class="muted">备份文件没有加密，里面有日程和记忆，请妥善保管。</p></section>
+    <section class="sheet"><h2>同步</h2><p class="muted">填一个只能访问 fortis-data 仓库的 GitHub 令牌，记录会自动同步，电脑上可以查看。令牌加密存在这台手机上。</p>
       <div class="field"><label>令牌</label><input type="password" autocomplete="off" data-binds="syncToken" value="${st.syncToken ? '••••••••' : ''}" placeholder="github_pat_…"></div>
-      <div class="row wrap"><button class="btn ghost small" data-act="syncNow">现在同步</button><span class="muted">${S.lastSync ? '上次同步 ' + new Date(S.lastSync).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '还没同步过'}</span></div></section>
+      <div class="field"><label>加密口令</label><button class="btn ghost small" data-act="passOpen">${Base.hasKey ? '已设置' : '设置'}</button></div>
+      <p class="muted">记忆和对话加密后才上传，没有口令就只存在手机里。</p>
+      <div class="row wrap"><button class="btn ghost small" data-act="syncNow">现在同步</button><button class="btn ghost small" data-act="syncPull">从云端恢复</button><span class="muted">${S.lastSync ? '上次同步 ' + new Date(S.lastSync).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '还没同步过'}</span></div></section>
+    ${diagSettings()}
     <section class="sheet"><h2>版本</h2><p class="muted">Fortis ${APP_VERSION}${N.isNative ? '' : '（浏览器预览）'}</p>
       ${N.isNative ? '<div class="row wrap"><button class="btn ghost small" data-act="updateCheck">检查更新</button><button class="btn ghost small" data-act="resetBundle">退回安装包版本</button></div>' : ''}</section>`;
 }
@@ -586,6 +646,7 @@ function drawModal() {
     root.innerHTML = `<div class="overlay" data-act="closeModal"><div class="panel" data-stop>
       <b>导入备份</b><p>备份里有 ${n} 天的记录。导入会替换这台设备上现在的全部记录。</p>
       <div class="row"><button class="btn ghost" style="flex:1" data-act="closeModal">取消</button><button class="btn go" style="flex:2" data-act="doImport">替换并导入</button></div></div></div>`;
+  } else if (baseModals[modal.kind]) { root.innerHTML = baseModals[modal.kind]();
   } else if (modal.kind === 'agenda') { root.innerHTML = agendaCardHtml();
   } else if (modal.kind === 'base') { root.innerHTML = baseCardHtml();
   } else if (modal.kind === 'food') { root.innerHTML = foodCardHtml();
@@ -657,7 +718,7 @@ document.addEventListener('click', e => {
     case 'preview': S.previewBand = el.dataset.b || null; save(); render(); break;
     case 'export': exportData(); break;
     case 'copyExport': try { navigator.clipboard.writeText(modal.txt).then(() => toast('已复制'), () => toast('复制失败，请长按文字手动复制')); } catch (err) { toast('复制失败，请长按文字手动复制'); } break;
-    case 'doImport': S = migrate(modal.data); save(); modal = null; drawModal(); render(); toast('已导入'); break;
+    case 'doImport': { const mem = modal.data.memory; delete modal.data.memory; const t = S.settings.syncToken; S = migrate(modal.data); S.settings.syncToken = t; save(); if (mem && DB.ok) Mem.merge(mem).catch(err => toast('记忆没有导入：' + err.message)); modal = null; drawModal(); render(); N.scheduleDaily(S.settings); scheduleAgenda(); toast('已导入'); break; }
   }
 });
 document.addEventListener('change', e => {
@@ -666,12 +727,13 @@ document.addEventListener('change', e => {
   else if (el.dataset.bindw) { const mon = mondayOf(today()); const w = S.weekly[mon] || (S.weekly[mon] = {}); w[el.dataset.bindw] = el.dataset.bindw === 'note' ? el.value : (el.value === '' ? null : +el.value); save(); }
   else if (el.dataset.bindt) { const d = +el.dataset.day; const t = S.tests[d] || (S.tests[d] = {}); t[el.dataset.bindt] = el.dataset.bindt === 'neckTurn' ? el.value : (el.value === '' ? null : +el.value); save(); }
   else if (el.dataset.binds) {
-    if (el.dataset.binds === 'syncToken') { if (el.value && !/^•+$/.test(el.value)) { S.settings.syncToken = el.value.trim(); save(); toast('令牌已保存'); render(); } else if (!el.value) { S.settings.syncToken = ''; save(); render(); } return; }
+    if (el.dataset.binds === 'syncToken') { if (/^•+$/.test(el.value)) return; const t = el.value.trim(); S.settings.syncToken = t; Secret.set('syncToken', t).then(ok => { save(); toast(!t ? '令牌已清除' : ok || !N.isNative ? '令牌已保存' : '令牌没能存进手机，重启后要再填一次'); render(); }); return; }
     if (el.value) { S.settings[el.dataset.binds] = el.value; save(); render(); toast('已保存'); N.scheduleDaily(S.settings); } }
   else if (el.id === 'importFile' && el.files[0]) importData(el.files[0]);
 });
-function exportData() {
-  const txt = JSON.stringify(S); const name = `fortis-backup-${today()}.json`;
+async function exportData() {
+  const o = Object.assign({}, S, { settings: Object.assign({}, S.settings, { syncToken: '' }) }); if (DB.ok) o.memory = await Mem.dump();
+  const txt = JSON.stringify(o); const name = `fortis-backup-${today()}.json`;
   if (N.isNative) { N.exportFile(name, txt).catch(() => { modal = { kind: 'export', txt }; drawModal(); }); return; }
   modal = { kind: 'export', txt }; drawModal();
 }
@@ -691,8 +753,7 @@ function swTick() {
   const it = { ex: modal.ex, reps: '' }; const tgt = targetSeconds(it); if (tgt && sec === tgt && !modal.hit) { modal.hit = true; beep(); }
 }
 async function boot() {
-  let fresh = false; try { fresh = !localStorage.getItem(KEY); } catch (e) {}
-  if (fresh) { const r = await N.restore(); if (r) { S = migrate(r); } }
+  await Store.init();
   $('#nav').innerHTML = `<div class="nav-in">${[['today', '今天', I.sun], ['agenda', '日程', I.cal], ['train', '训练', I.dumb], ['rec', '记录', I.chart], ['plan', '计划', I.map]]
     .map(([k, n, ic]) => `<button data-act="tab" data-tab="${k}">${ic}<span>${n}</span></button>`).join('')}</div>`;
   agendaInit(); if (S.study && S.study.running) V.mode = 'study';
@@ -705,7 +766,9 @@ async function boot() {
     N.scheduleDaily(S.settings); scheduleWidget(); setTimeout(scheduleAgenda, 1500);
     setTimeout(() => N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，下次打开生效`)), 4000);
     N.onResume(() => { if (!modal) render(); scheduleWidget(); if (S.agendaDay !== today()) { S.agendaDay = today(); scheduleAgenda(); } });
-    N.onPause(() => { if (S.settings.syncToken) N.syncNow(S).then(r => { if (r.ok) { S.lastSync = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } }); });
+    N.onPause(async () => { await Store.flush(); await DB.dailyBackup(); if (S.settings.syncToken && !Sync.blocked) Sync.now(S).then(syncDone); });
+    if (Store.mode !== 'db') toast('数据库没有打开，记录会先临时保存。详情见 设置 → 诊断'); else if (DB.info.recovered) toast(DB.info.recovered === '空库' ? '数据库损坏且没有备份，已重建' : `数据库损坏，已从备份 ${DB.info.recovered} 恢复`);
+    Mem.daily().then(() => DB.dailyBackup()).catch(() => {});
     N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; V.agDate = null; render(); } else if (Date.now() - (window.__lastBack || 0) < 2000) N.exitApp(); else { window.__lastBack = Date.now(); toast('再滑一次退出'); } });
   }
 }

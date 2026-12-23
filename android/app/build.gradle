@@ -20,8 +20,9 @@ android {
         applicationId "io.github.novaatlasli.fortis"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode = Integer.parseInt(System.getenv("FORTIS_VERSION_CODE") ?: "1")
-        versionName = System.getenv("FORTIS_VERSION_NAME") ?: "0.3.0"
-        ndk { abiFilters 'arm64-v8a' }
+        versionName = System.getenv("FORTIS_VERSION_NAME") ?: "0.4.0"
+        // 正式包只带 arm64；模拟器测试时用 FORTIS_ABI=x86_64
+        ndk { abiFilters(*(System.getenv('FORTIS_ABI') ?: 'arm64-v8a').split(',')) }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
