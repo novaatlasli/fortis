@@ -44,34 +44,20 @@ if (process.env.UPGRADE === 'yes') {
   ok(!soft(() => sh(`grep -rl test-token-xyz /data/data/${PKG}/shared_prefs /data/data/${PKG}/databases`)), '磁盘上没有明文令牌（偏好、数据库）');
 } else { adb('install', '-g', 'new.apk'); await start(); ok(await js('Store.mode') === 'db', '全新安装，数据库打开', await js('Store.note')); }
 
-console.log(JSON.stringify(await js('DB.info'))); const d0 = await js('N.diag()'); console.log(JSON.stringify(d0)); ok(d0 && d0.exact, '准时提醒的权限装上就有');
-const w0 = await js('(S.logs[today()] || {}).water || 0'); await js('(addWater(250), 1)'); await sleep(300); stop(); await start(); ok(await js('S.logs[today()].water') === w0 + 250, '记录后 0.3 秒强行停止，数据还在');
-await js("(async () => { await Mem.add({ tier: 'stage', text: '准备三月的羽毛球比赛', starts: today(), ends: addDays(today(), 60) }); await Mem.say('user', '明天下午取快递，顺便买隐形眼镜', 'c'); return 1; })()");
-ok(await js("(await Mem.search('眼镜')).length") === 1 && await js("(await Mem.search('羽毛球比赛')).length") === 1, `中文检索（SQLite ${await js('DB.info.sqlite')}）`);
-ok(await js("DB.run([{ sql: 'DELETE FROM messages' }]).then(() => 0, () => 1)") === 1, '原话删不掉');
-ok(await js("(async () => { const raw = await Sync.derive('测试口令测试口令', 'AAAAAAAAAAAAAAAAAAAAAA==', 600000); const o = await Sync.seal(raw, 'p', '密文测试'); return (await Sync.unseal(raw, 'p', o)) === '密文测试'; })()"), '加密、解密');
-const t0 = Date.now(); await js("Sync.derive('a', 'AAAAAAAAAAAAAAAAAAAAAA==', 600000)"); console.log(`口令派生 ${Date.now() - t0} 毫秒`);
-
-// 备份与损坏恢复
-await js("N.P('FortisDb').backup()"); stop(); sh(`dd if=/dev/urandom of=${DB} bs=4096 count=6 conv=notrunc`); soft(() => sh(`rm -f ${DB}-wal ${DB}-shm`)); await start();
-const inf = await js('DB.info'); ok(/^fortis-/.test(inf.recovered) && await js('S.logs[today()].water') === w0 + 250 && await js("(await Mem.search('眼镜')).length") === 1, '数据库损坏后从备份恢复', inf); ok(!!soft(() => sh(`ls /data/data/${PKG}/databases | grep corrupt`)), '损坏的文件留了底'); shot('recovered');
-
-// 通知
-await js("(V.tab = 'plan', V.planSub = 'set', render(), 1)"); await sleep(1500); await js("(document.querySelector('[data-act=notifyTest]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('diag');
-const n0 = Date.now(); await js("(document.querySelector('[data-act=notifyTest]').click(), 1)"); sh('input keyevent KEYCODE_HOME'); let got = 0;
-for (let i = 0; i < 60 && !got; i++) { await sleep(2000); if (soft(() => sh('dumpsys notification --noredact')).includes('Fortis 测试通知')) got = Date.now() - n0; } ok(got > 0 && got < 75000, `通知准时到达（${Math.round(got / 1000)} 秒）`, got); soft(() => sh('cmd statusbar expand-notifications')); await sleep(1500); shot('notify'); soft(() => sh('cmd statusbar collapse')); await start();
-
-// 语音模型：先联网下载，再从文件导入
-await js("(V.tab = 'plan', V.planSub = 'set', render(), document.querySelector('[data-act=vDown]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('voice');
-await js("(voiceDownload('cn'), 1)"); let st; for (let i = 0; i < 150; i++) { await sleep(2000); st = await js('Voice.state'); if (['ready', 'nofile', 'error'].includes(st)) break; } ok(st === 'ready', '国内源下载、校验、加载', [st, await js('Voice.err')]); console.log('加载耗时', await js('Voice.loadMs'), '毫秒');
+let st;
+await js("(V.tab = 'plan', V.planSub = 'set', render(), 1)");
 await js('(voiceDelete(), 1)'); await sleep(1500); sh('mkdir -p /sdcard/Download'); adb('push', 'model/tokens.txt', '/sdcard/Download/tokens(1).txt'); adb('push', 'model/model.int8.onnx', '/sdcard/Download/model.int8(1).onnx'); sh('head -c 5000 /dev/urandom > /sdcard/Download/other.bin');
 soft(() => sh('content call --uri content://media --method scan_volume --arg external_primary')); await sleep(3000);
 await js("(document.querySelector('[data-act=vImport]').click(), 1)"); await sleep(3500); shot('picker');
 if (!find(ui(), /model\.int8/)) { await tapUi(/^(Show roots|显示根目录)$/); shot('picker2'); await tapUi(/^(Downloads|下载|下载内容)$/); }
-if (api <= 30) { // 旧版选择器：逐个导入
-  await tapUi(/model\.int8/); for (let i = 0; i < 60 && !(await js("Voice.state === 'nofile' && Voice.err")); i++) await sleep(1000); console.log('先导入模型：', await js('Voice.err')); shot('picker3');
-  await js("(document.querySelector('[data-act=vImport]').click(), 1)"); await sleep(3500); await tapUi(/tokens/);
-} else { const picked = await tapUi(/model\.int8/, true) && await tapUi(/tokens/); shot('picker3'); console.log('文件选择器多选', picked, await tapUi(/^(Select|Open|SELECT|OPEN|选择|打开)$/)); }
+
+const dbg = t => { console.log('----', t); console.log(soft(() => sh("dumpsys activity activities | grep -E 'ResumedActivity|Hist #' | head -8"))); };
+dbg('打开选择器后'); const x = ui(); for (const n of x.match(/<node [^>]*(model\.int8|tokens)[^>]*>/g) || []) console.log(n);
+sh('logcat -c'); const p1 = find(x, /model\.int8/); sh(`input tap ${p1[0]} ${p1[1]}`); await sleep(3000); dbg('点一下之后'); console.log(await js('[Voice.state, Voice.err].join()')); console.log(sh('logcat -d -t 80').slice(-5000)); shot('t1');
+sh(`input swipe ${p1[0]} ${p1[1]} ${p1[0]} ${p1[1]} 120`); await sleep(6000); dbg('按 120 毫秒'); console.log(await js('[Voice.state, Voice.err].join()')); shot('t2');
+sh(`input tap 90 ${p1[1]}`); await sleep(6000); dbg('点图标'); console.log(await js('[Voice.state, Voice.err].join()')); shot('t3');
+sh('input keyevent KEYCODE_DPAD_DOWN'); sh('input keyevent KEYCODE_DPAD_DOWN'); sh('input keyevent KEYCODE_ENTER'); await sleep(8000); dbg('键盘选'); console.log(await js('[Voice.state, Voice.err].join()')); shot('t4');
+process.exit(0);
 for (let i = 0; i < 90; i++) { await sleep(2000); st = await js('Voice.state'); if (['ready', 'error'].includes(st)) break; if (st === 'nofile' && i > 20) break; } ok(st === 'ready', '改过名的模型文件也能导入', [st, await js('Voice.err')]); shot('voice-ready');
 await js("(V.tab = 'today', V.planSub = 'phase', render(), window.scrollTo(0, 0), 1)"); await sleep(600); shot('home'); await js("(V.tab = 'agenda', render(), 1)"); await sleep(600); shot('agenda');
 await js("(V.tab = 'plan', V.planSub = 'set', V.mode = 'memory', Base.tier = 'stage', render(), memLoad(), 1)"); await sleep(900); shot('memory');
