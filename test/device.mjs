@@ -68,9 +68,11 @@ await js('(voiceDelete(), 1)'); await sleep(1500); sh('mkdir -p /sdcard/Download
 soft(() => sh('content call --uri content://media --method scan_volume --arg external_primary')); await sleep(3000);
 await js("(document.querySelector('[data-act=vImport]').click(), 1)"); await sleep(3500); shot('picker');
 if (!find(ui(), /model\.int8/)) { await tapUi(/^(Show roots|显示根目录)$/); shot('picker2'); await tapUi(/^(Downloads|下载|下载内容)$/); }
-if (api <= 30) { // 旧版选择器：逐个导入
-  await tapUi(/model\.int8/); for (let i = 0; i < 60 && !(await js("Voice.state === 'nofile' && Voice.err")); i++) await sleep(1000); console.log('先导入模型：', await js('Voice.err')); shot('picker3');
-  await js("(document.querySelector('[data-act=vImport]').click(), 1)"); await sleep(3500); await tapUi(/tokens/);
+if (api <= 30) { // 安卓 11 模拟器的选择器不响应注入的触摸，用键盘逐个选
+  for (let k = 1; k <= 4 && await js('Voice.state') !== 'ready'; k++) {
+    if (k > 1) { await js("(document.querySelector('[data-act=vImport]')?.click(), 1)"); await sleep(3500); }
+    for (let i = 0; i < k; i++) sh('input keyevent KEYCODE_DPAD_DOWN'); sh('input keyevent KEYCODE_ENTER'); await sleep(12000); console.log('逐个导入：', await js('[Voice.state, Voice.err].join(" ")'));
+  }
 } else { const picked = await tapUi(/model\.int8/, true) && await tapUi(/tokens/); shot('picker3'); console.log('文件选择器多选', picked, await tapUi(/^(Select|Open|SELECT|OPEN|选择|打开)$/)); }
 for (let i = 0; i < 90; i++) { await sleep(2000); st = await js('Voice.state'); if (['ready', 'error'].includes(st)) break; if (st === 'nofile' && i > 20) break; } ok(st === 'ready', '改过名的模型文件也能导入', [st, await js('Voice.err')]); shot('voice-ready');
 await js("(V.tab = 'today', V.planSub = 'phase', render(), window.scrollTo(0, 0), 1)"); await sleep(600); shot('home'); await js("(V.tab = 'agenda', render(), 1)"); await sleep(600); shot('agenda');
