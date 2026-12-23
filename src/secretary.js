@@ -315,6 +315,7 @@ async function voiceDownload(src) {
   const total = ASR.files.reduce((a, f) => a + f[1], 0); let done = 0;
   const h = await fs.addListener('progress', p => showVoicePct(Math.min(99, Math.round((done + (p.bytes || 0)) / total * 100))));
   try {
+    await fs.mkdir({ path: 'asr', directory: 'DATA', recursive: true }).catch(() => {}); // 下载接口不会自己建文件夹
     for (const [f, size] of ASR.files) { await fs.downloadFile({ url: ASR.sources[src][1] + f, path: 'asr/' + f, directory: 'DATA', progress: true, recursive: true }); done += size; }
     if (!(await sp.verify()).ok) throw new Error('文件不完整');
     await voiceInit(); if (Voice.state === 'ready') toast('离线语音已就绪');
