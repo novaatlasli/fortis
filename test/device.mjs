@@ -55,6 +55,7 @@ const t0 = Date.now(); await js("Sync.derive('a', 'AAAAAAAAAAAAAAAAAAAAAA==', 60
 // 备份与损坏恢复
 await js("N.P('FortisDb').backup()"); stop(); sh(`dd if=/dev/urandom of=${DB} bs=4096 count=6 conv=notrunc`); soft(() => sh(`rm -f ${DB}-wal ${DB}-shm`)); await start();
 const inf = await js('DB.info'); ok(/^fortis-/.test(inf.recovered) && await js('S.logs[today()].water') === w0 + 250 && await js("(await Mem.search('眼镜')).length") === 1, '数据库损坏后从备份恢复', inf); ok(!!soft(() => sh(`ls /data/data/${PKG}/databases | grep corrupt`)), '损坏的文件留了底'); shot('recovered');
+stop(); sh(`rm -f ${DB} ${DB}-wal ${DB}-shm`); await start(); ok(/^fortis-/.test(await js('DB.info.recovered')) && await js('S.logs[today()].water') === w0 + 250, '数据库文件丢失后从备份恢复', await js('DB.info'));
 
 // 通知
 await js("(V.tab = 'plan', V.planSub = 'set', render(), 1)"); await sleep(1500); await js("(document.querySelector('[data-act=notifyTest]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('diag');

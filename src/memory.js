@@ -145,7 +145,7 @@ const Mem = (() => {
     for (const t of Object.keys(TABLES)) for (const r of o[t] || []) {
       const c = TABLES[t], ins = `INSERT OR IGNORE INTO ${t} (${c.join(', ')}) VALUES (${c.map(() => '?').join(', ')})`;
       st.push({ sql: ins, args: c.map(k => r[k] === undefined ? null : r[k]) });
-      if (t === 'memories') st.push({ sql: 'UPDATE memories SET tier = ?, text = ?, starts = ?, ends = ?, status = ?, updated = ?, rev = ? WHERE id = ? AND rev < ?', args: [r.tier, r.text, r.starts, r.ends, r.status, r.updated, r.rev, r.id, r.rev] });
+      if (t === 'memories') st.push({ sql: 'UPDATE memories SET tier = ?, text = ?, starts = ?, ends = ?, status = ?, updated = ?, rev = ? WHERE id = ? AND (rev < ? OR (rev = ? AND updated < ?))', args: [r.tier, r.text, r.starts, r.ends, r.status, r.updated, r.rev, r.id, r.rev, r.rev, r.updated] });
       if (t === 'proposals' && r.status !== 'pending') st.push({ sql: "UPDATE proposals SET status = ?, decided = ? WHERE id = ? AND status = 'pending'", args: [r.status, r.decided, r.id] });
     }
     for (let i = 0; i < st.length; i += 500) await DB.run(st.slice(i, i + 500));

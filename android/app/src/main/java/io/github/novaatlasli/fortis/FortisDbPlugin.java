@@ -48,7 +48,8 @@ public class FortisDbPlugin extends Plugin {
             if (db == null || !db.isOpen()) {
                 File f = dbFile();
                 if (f.getParentFile() != null) f.getParentFile().mkdirs();
-                db = tryOpen(f);
+                boolean gone = f.length() == 0 && backups().length > 0; // 有备份却没有库：上次恢复中断，或文件丢失
+                db = gone ? null : tryOpen(f);
                 if (db == null) recover(f);
             }
             call.resolve(describe());
@@ -85,10 +86,15 @@ public class FortisDbPlugin extends Plugin {
         }
         File[] b = backups();
         for (int i = b.length - 1; i >= 0; i--) {
-            copy(b[i], f);
+            File tmp = new File(f.getPath() + ".restore"); // 先在旁边验好再换上，中途断掉也不会留下半个库
+            for (String s : new String[] { "", "-wal", "-shm", "-journal" }) new File(tmp.getPath() + s).delete();
+            copy(b[i], tmp);
+            SQLiteDatabase t = tryOpen(tmp);
+            if (t == null) continue;
+            t.close();
+            if (!tmp.renameTo(f)) throw new IOException("备份换不上");
             db = tryOpen(f);
             if (db != null) { recovered = b[i].getName(); return; }
-            for (String s : new String[] { "", "-wal", "-shm", "-journal" }) new File(f.getPath() + s).delete();
         }
         db = tryOpen(f);
         if (db == null) throw new IOException("重建失败");
@@ -101,7 +107,7 @@ public class FortisDbPlugin extends Plugin {
         if (db == null) { call.reject("数据库还没打开"); return; }
         JSArray list = call.getArray("statements", new JSArray());
         Integer version = call.getInt("version");
-        db.beginTransactionNonExclusive();
+        try { db.beginTransactionNonExclusive(); } catch (Throwable t) { call.reject("写入失败：" + t.getMessage()); return; }
         try {
             for (int i = 0; i < list.length(); i++) {
                 JSONObject o = list.getJSONObject(i);
@@ -112,7 +118,7 @@ public class FortisDbPlugin extends Plugin {
             if (version != null) db.setVersion(version);
             db.setTransactionSuccessful();
         } catch (Throwable t) {
-            db.endTransaction();
+            try { db.endTransaction(); } catch (Throwable ignored) { }
             call.reject("写入失败：" + t.getMessage());
             return;
         }
@@ -189,7 +195,7 @@ public class FortisDbPlugin extends Plugin {
     @PluginMethod
     public synchronized void info(PluginCall call) {
         if (db == null) { call.reject("数据库还没打开"); return; }
-        call.resolve(describe());
+        try { call.resolve(describe()); } catch (Throwable t) { call.reject("读取失败：" + t.getMessage()); }
     }
 
     private JSObject describe() {

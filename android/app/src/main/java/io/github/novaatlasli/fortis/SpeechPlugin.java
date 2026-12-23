@@ -79,7 +79,8 @@ public class SpeechPlugin extends Plugin {
 
     @PermissionCallback
     private void micGranted(PluginCall call) {
-        if (getPermissionState("mic") == PermissionState.GRANTED) begin(call); else call.reject("没有麦克风权限");
+        // 弹授权框时手指已经松开，这里不能直接开始录，让人重新按住
+        if (getPermissionState("mic") == PermissionState.GRANTED) { JSObject r = new JSObject(); r.put("granted", true); call.resolve(r); } else call.reject("没有麦克风权限");
     }
 
     private void begin(PluginCall call) {
@@ -90,19 +91,30 @@ public class SpeechPlugin extends Plugin {
             rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
             pcm.reset();
             rec.startRecording();
-        } catch (SecurityException e) { call.reject("没有麦克风权限"); return; }
+        } catch (RuntimeException e) {
+            if (rec != null) { rec.release(); rec = null; }
+            call.reject(e instanceof SecurityException ? "没有麦克风权限" : "麦克风正被其他应用占用");
+            return;
+        }
         recording = true;
+        final AudioRecord r = rec;
         reader = new Thread(() -> {
             byte[] buf = new byte[3200];
             while (recording) {
-                int n = rec.read(buf, 0, buf.length);
+                int n = r.read(buf, 0, buf.length);
+                if (n < 0) recording = false;
                 if (n > 0) synchronized (pcm) { pcm.write(buf, 0, n); }
                 if (pcm.size() > RATE * 2 * 60) recording = false; // 最长一分钟
             }
+            try { r.stop(); } catch (IllegalStateException ignored) { }
+            r.release(); // 到时、松手、切到后台都在这里放开麦克风
         });
         reader.start();
         call.resolve();
     }
+
+    @Override
+    protected void handleOnPause() { recording = false; }
 
     @PluginMethod
     public void stop(PluginCall call) {
@@ -110,7 +122,7 @@ public class SpeechPlugin extends Plugin {
         new Thread(() -> {
             try {
                 if (reader != null) reader.join(1000);
-                if (rec != null) { rec.stop(); rec.release(); rec = null; }
+                rec = null;
                 byte[] b; synchronized (pcm) { b = pcm.toByteArray(); }
                 float[] f = new float[b.length / 2];
                 for (int i = 0; i < f.length; i++) f[i] = ((short) ((b[2 * i] & 0xff) | (b[2 * i + 1] << 8))) / 32768f;

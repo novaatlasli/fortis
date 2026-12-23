@@ -12,12 +12,13 @@ const Store = {
   },
   mode: 'local', // db：手机上的正常状态；local：浏览器，或还没迁移过；temp：数据库这次打不开，先记临时本
   note: '', dirty: false, job: null,
-  save(s) { this.put(s); Sync.soon(s, syncDone); scheduleWidget(); },
+  save(s) { this.put(s); Sync.soon(syncDone); scheduleWidget(); },
   /* 只存不同步。数据库空闲时立刻写，正在写就等这一轮写完再写一次 */
   put(s) {
     this.mem = s; this.dirty = true;
     if (this.mode === 'db') { if (!this.job) this.job = this.drain(); return; }
-    try { localStorage.setItem(KEY + (this.mode === 'temp' ? '.temp' : ''), JSON.stringify(s)); } catch (e) { /* 预览环境可能不允许存储 */ }
+    const out = this.mode === 'temp' ? Object.assign({}, s, { settings: Object.assign({}, s.settings, { syncToken: '' }) }) : s;
+    try { localStorage.setItem(KEY + (this.mode === 'temp' ? '.temp' : ''), JSON.stringify(out)); } catch (e) { /* 预览环境可能不允许存储 */ }
     if (N.isNative && this.mode === 'local') N.persist(s);
   },
   async drain() {
@@ -34,15 +35,21 @@ const Store = {
     const old = ls.get(KEY) || await N.restore();
     try {
       if (!(await DB.open())) throw new Error(DB.err);
-      const inDb = await DB.readState();
+      // ready 是核对通过才写的标记；没有它说明上次迁移没走完，清掉重来
+      const ready = await DB.getKv('ready'); if (!ready) await DB.run(['kv', 'logs', 'agenda'].map(t => ({ sql: 'DELETE FROM ' + t })));
+      const inDb = ready ? await DB.readState() : null;
       const token = (await Secret.get('syncToken')) || (old && old.settings && old.settings.syncToken) || '';
       S = migrate(inDb || (old ? JSON.parse(JSON.stringify(old)) : null)); S.settings.syncToken = token;
+      if (!inDb) { const seen = new Set(); S.agenda.forEach(x => { if (!x.id || seen.has(x.id)) x.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); seen.add(x.id); }); }
       const temp = inDb && ls.get(KEY + '.temp'); if (temp) mergeTemp(S, temp);
       await DB.writeState(S);
       if (!inDb) {
         const back = migrate(await DB.readState()); back.settings.syncToken = token;
         if (canon(back) !== canon(S)) throw new Error('搬过来的数据核对不上');
-        if (old) await DB.putKv('migrated', { at: Date.now(), days: Object.keys(S.logs).length });
+        const done = [DB.kvStmt('ready', Date.now())];
+        if (old) done.push(DB.kvStmt('migrated', { at: Date.now(), days: Object.keys(S.logs).length }));
+        if (old && old.lastSync && !DB.info.recovered) done.push(DB.kvStmt('sync', { adopt: true })); // 以前同步过的同一台手机，第一次不用问
+        await DB.run(done);
       }
       this.mode = 'db'; this.note = ''; ls.set(KEY + '.db', '1'); if (temp) ls.set(KEY + '.temp', null);
       if (old && old.settings && old.settings.syncToken && await Secret.set('syncToken', token)) { // 旧存档留作最后的备份，去掉里面的明文令牌
@@ -51,7 +58,7 @@ const Store = {
     } catch (e) {
       this.note = (e && e.message) || '读取失败';
       if (ls.get(KEY + '.db')) { // 数据库里已有正式数据，这次却打不开：先记在临时本里，下次打开时并回去
-        this.mode = 'temp'; S = migrate(ls.get(KEY + '.temp') || (old && { settings: old.settings, levels: old.levels }));
+        this.mode = 'temp'; S = migrate(ls.get(KEY + '.temp') || (old && { settings: old.settings, levels: old.levels })); S.settings.syncToken = await Secret.get('syncToken');
       } else { this.mode = 'local'; S = migrate(old); }
     }
   },
@@ -597,7 +604,7 @@ function planSet() {
       <div class="field"><label>令牌</label><input type="password" autocomplete="off" data-binds="syncToken" value="${st.syncToken ? '••••••••' : ''}" placeholder="github_pat_…"></div>
       <div class="field"><label>加密口令</label><button class="btn ghost small" data-act="passOpen">${Base.hasKey ? '已设置' : '设置'}</button></div>
       <p class="muted">记忆和对话加密后才上传，没有口令就只存在手机里。</p>
-      <div class="row wrap"><button class="btn ghost small" data-act="syncNow">现在同步</button><button class="btn ghost small" data-act="syncPull">从云端恢复</button><span class="muted">${S.lastSync ? '上次同步 ' + new Date(S.lastSync).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '还没同步过'}</span></div></section>
+      <div class="row wrap"><button class="btn ghost small" data-act="syncNow">现在同步</button><button class="btn ghost small" data-act="syncPull">从云端恢复</button><span class="muted">${Sync.blocked ? '自动同步已暂停：云端有另一台设备的记录，点“现在同步”处理' : S.lastSync ? '上次同步 ' + new Date(S.lastSync).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '还没同步过'}</span></div></section>
     ${diagSettings()}
     <section class="sheet"><h2>版本</h2><p class="muted">Fortis ${APP_VERSION}${N.isNative ? '' : '（浏览器预览）'}</p>
       ${N.isNative ? '<div class="row wrap"><button class="btn ghost small" data-act="updateCheck">检查更新</button><button class="btn ghost small" data-act="resetBundle">退回安装包版本</button></div>' : ''}</section>`;
@@ -718,7 +725,7 @@ document.addEventListener('click', e => {
     case 'preview': S.previewBand = el.dataset.b || null; save(); render(); break;
     case 'export': exportData(); break;
     case 'copyExport': try { navigator.clipboard.writeText(modal.txt).then(() => toast('已复制'), () => toast('复制失败，请长按文字手动复制')); } catch (err) { toast('复制失败，请长按文字手动复制'); } break;
-    case 'doImport': { const mem = modal.data.memory; delete modal.data.memory; const t = S.settings.syncToken; S = migrate(modal.data); S.settings.syncToken = t; save(); if (mem && DB.ok) Mem.merge(mem).catch(err => toast('记忆没有导入：' + err.message)); modal = null; drawModal(); render(); N.scheduleDaily(S.settings); scheduleAgenda(); toast('已导入'); break; }
+    case 'doImport': { const mem = modal.data.memory; delete modal.data.memory; delete modal.data.lastSync; const t = S.settings.syncToken; S = migrate(modal.data); S.settings.syncToken = t; save(); if (mem && DB.ok) Mem.merge(mem).catch(err => toast('记忆没有导入：' + err.message)); modal = null; drawModal(); render(); N.scheduleDaily(S.settings); scheduleAgenda(); toast('已导入'); break; }
   }
 });
 document.addEventListener('change', e => {

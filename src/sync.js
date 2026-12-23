@@ -49,24 +49,27 @@ const Sync = (() => {
       },
     };
   }
-  const known = async () => (DB.ok && (await DB.getKv('sync'))) || {};
-  const remember = async k => { if (DB.ok) await DB.putKv('sync', k); };
+  let memK = {}; // 浏览器里没有数据库，只在这次打开期间记着
+  const known = async () => (DB.ok ? (await DB.getKv('sync')) || {} : memK);
+  const remember = async k => { if (DB.ok) await DB.putKv('sync', k); else memK = k; };
 
   /* ---------- 上传 ---------- */
   const plainText = s => JSON.stringify(Object.assign({}, s, { settings: Object.assign({}, s.settings, { syncToken: '' }) }));
-  let busy = null, blocked = false;
+  let busy = null, blocked = false, held = false;
   function now(state, opt) {
     if (!state.settings.syncToken) return Promise.resolve({ ok: false, msg: '还没填令牌' });
+    if (N.isNative && Store.mode !== 'db') return Promise.resolve({ ok: false, msg: '数据库没有打开，暂不同步' });
+    if (held) return Promise.resolve({ ok: false, msg: '正在恢复，稍后再同步' });
     if (!busy) busy = push(state, opt || {}).catch(e => ({ ok: false, code: e.code, msg: e instanceof SyncError ? e.message : '同步出错：' + (e.message || e) })).finally(() => { busy = null; });
     return busy;
   }
   async function push(state, opt) {
     const g = api(state.settings), k = await known(), text = plainText(state);
     const cur = await g.stat(PLAIN);
-    // 云端的版本不是这台手机上次传的：先问清楚，不直接覆盖。从 0.3.0 升级上来、以前同步过的，视为同一台
-    if (DB.ok && cur && cur.sha !== k.plain && !(k.plain === undefined && state.lastSync) && !opt.overwrite) { blocked = true; throw new SyncError('云端有另一台设备的记录，请选择恢复或覆盖', 'choose'); }
+    // 云端的版本不是这台手机上次传的：先问清楚，不直接覆盖。从 0.3.0 升级上来、以前同步过的，视为同一台（adopt 只在迁移时给一次）
+    if (cur && cur.sha !== k.plain && !k.adopt && !opt.overwrite) { blocked = true; throw new SyncError('云端有另一台设备的记录，请选择恢复或覆盖', 'choose'); }
     blocked = false;
-    if (!cur || k.plainHash !== await hash(text) || cur.sha !== k.plain) { k.plain = await g.write(PLAIN, text, cur && cur.sha); k.plainHash = await hash(text); await remember(k); }
+    if (!cur || k.plainHash !== await hash(text) || cur.sha !== k.plain) { k.plain = await g.write(PLAIN, text, cur && cur.sha); delete k.adopt; k.plainHash = await hash(text); await remember(k); }
     const raw = await Secret.get('dataKey'); if (raw && DB.ok) await pushPrivate(g, k, raw);
     return { ok: true, msg: '已同步' };
   }
@@ -122,6 +125,9 @@ const Sync = (() => {
     return n;
   }
   let timer = null;
-  function soon(state, done) { if (!state.settings.syncToken || blocked) return; clearTimeout(timer); timer = setTimeout(() => now(state).then(done), 90000); }
-  return { now, soon, setPass, peek, pullPlain, pullPrivate, derive, seal, unseal, get blocked() { return blocked; }, hasKey: async () => !!(await Secret.get('dataKey')) };
+  /* 到点时取当时的 S，不用排定时器那一刻的 */
+  function soon(done) { if (!S.settings.syncToken || blocked || held) return; clearTimeout(timer); timer = setTimeout(() => now(S).then(done), 90000); }
+  /* 恢复期间不上传，已经在传的先等它结束 */
+  async function hold(fn) { clearTimeout(timer); held = true; try { if (busy) await busy; return await fn(); } finally { held = false; } }
+  return { now, soon, hold, setPass, peek, pullPlain, pullPrivate, derive, seal, unseal, get blocked() { return blocked; }, hasKey: async () => !!(await Secret.get('dataKey')) };
 })();

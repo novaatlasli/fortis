@@ -45,9 +45,10 @@ function cn2n(x) {
   if (x == null) return null; x = String(x).replace(/^[零〇]/, ''); if (x === '') return 0;
   if (/^\d+$/.test(x)) return +x; return cnNum(x);
 }
-function parseAgenda(text, ref) {
+/* ref：“今天、明天”从哪天算；def：没说日期时放在哪天（日程页正在看的那天） */
+function parseAgenda(text, ref, def) {
   ref = ref || today();
-  const ctx = { date: null, pm: false };
+  const ctx = { date: null, pm: false, def: def || ref };
   const parts = text.replace(/\s+/g, ' ').split(/[，,。；;！!？?\n]|然后|接着|之后再/).map(x => x.trim()).filter(Boolean);
   const out = [];
   parts.forEach(c => { const r = parseClause(c, ctx, ref); if (!r) return; if (r.onlyRemind != null) { if (out.length) out[out.length - 1].remind = r.onlyRemind; return; } out.push(r); });
@@ -104,7 +105,7 @@ function parseClause(c, ctx, ref) {
   if (FIX[t] != null) t = FIX[t];
   r.title = t;
   if (!r.title && !r.time && !r.date) return r.remind !== 10 ? { onlyRemind: r.remind } : null;
-  if (r.date) ctx.date = r.date; else r.date = ctx.date || ref;
+  if (r.date) ctx.date = r.date; else r.date = ctx.date || ctx.def;
   if (r.repeat !== 'once' && !r.date) r.date = ref;
   if (r.approx) r.note = (r.note ? r.note + '，' : '') + '说的是“' + c.match(new RegExp(`${NUM}点多`))?.[0] + '”，先按一刻记';
   return r;
@@ -296,30 +297,36 @@ const ASR = {
     intl: ['国际源', 'https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/'] },
 };
 const Voice = { state: 'none', pct: 0, err: '' };
-async function voiceInit() {
+async function voiceInit(force) {
   const sp = N.P('Speech'), fs = N.P('Filesystem');
   if (!sp || !fs) { Voice.state = (window.SpeechRecognition || window.webkitSpeechRecognition) ? 'web' : 'none'; return; }
   try {
     for (const [f, size] of ASR.files) { const st = await fs.stat({ path: 'asr/' + f, directory: 'DATA' }); if (+st.size !== size) throw 0; }
   } catch (e) { Voice.state = 'nofile'; return; }
+  // 上两次加载都没走完（多半是模型把应用带崩了），就不再自动加载，避免一打开就退出
+  const tries = +localStorage.getItem('fortis.asrTries') || 0;
+  if (tries >= 2 && !force) { Voice.state = 'error'; Voice.err = '语音模型连续两次加载中断，已停止自动加载。'; return; }
+  localStorage.setItem('fortis.asrTries', tries + 1);
   Voice.state = 'loading'; rerenderVoice();
   try {
     const u = async f => (await fs.getUri({ path: 'asr/' + f, directory: 'DATA' })).uri; const t0 = Date.now();
     await sp.load({ model: await u('model.int8.onnx'), tokens: await u('tokens.txt') }); Voice.state = 'ready'; Voice.loadMs = Date.now() - t0;
   } catch (e) { Voice.state = 'error'; Voice.err = (e && e.message) || '加载失败'; }
+  localStorage.removeItem('fortis.asrTries');
   rerenderVoice();
 }
 async function voiceDownload(src) {
   const fs = N.P('Filesystem'), sp = N.P('Speech'); if (!fs || Voice.state === 'downloading') return;
-  Voice.state = 'downloading'; Voice.pct = 0; Voice.err = ''; rerenderVoice();
+  Voice.state = 'downloading'; Voice.pct = 0; Voice.err = ''; rerenderVoice(); N.keepAwake(true);
   const total = ASR.files.reduce((a, f) => a + f[1], 0); let done = 0;
   const h = await fs.addListener('progress', p => showVoicePct(Math.min(99, Math.round((done + (p.bytes || 0)) / total * 100))));
   try {
     await fs.mkdir({ path: 'asr', directory: 'DATA', recursive: true }).catch(() => {}); // 下载接口不会自己建文件夹
     for (const [f, size] of ASR.files) { await fs.downloadFile({ url: ASR.sources[src][1] + f, path: 'asr/' + f, directory: 'DATA', progress: true, recursive: true }); done += size; }
     if (!(await sp.verify()).ok) throw new Error('文件不完整');
-    await voiceInit(); if (Voice.state === 'ready') toast('离线语音已就绪');
+    await voiceInit(true); if (Voice.state === 'ready') toast('离线语音已就绪');
   } catch (e) { Voice.state = 'nofile'; Voice.err = `下载没有完成（${(e && e.message) || '网络中断'}）。可以换一个下载源，或从文件导入。`; rerenderVoice(); }
+  N.keepAwake(false);
   h && h.remove && h.remove();
 }
 async function voiceImport() {
@@ -329,7 +336,7 @@ async function voiceImport() {
     const r = await sp.importFiles(); Voice.state = 'nofile'; const nm = { 'model.int8.onnx': '模型', 'tokens.txt': '词表' };
     if (!r.picked) Voice.err = '';
     else if (r.missing.length) Voice.err = [r.saved.length ? `已导入${r.saved.map(x => nm[x]).join('、')}` : '', r.bad.length ? `无法识别：${r.bad.join('、')}（文件不完整或选错）` : '', `还缺${r.missing.map(x => `${nm[x]} ${x}`).join('、')}`].filter(Boolean).join('；') + '。';
-    if (r.picked && !r.missing.length) { await voiceInit(); if (Voice.state === 'ready') toast('离线语音已就绪'); } else rerenderVoice();
+    if (r.picked && !r.missing.length) { await voiceInit(true); if (Voice.state === 'ready') toast('离线语音已就绪'); } else rerenderVoice();
   } catch (e) { Voice.state = 'nofile'; Voice.err = '导入没有完成：' + ((e && e.message) || ''); rerenderVoice(); }
   h && h.remove && h.remove();
 }
@@ -344,12 +351,12 @@ function voiceSettings() {
   const st = Voice.state; let body;
   if (st === 'none') body = '<p class="muted">安装安卓应用后可用。</p>';
   else if (st === 'web') body = '<p class="muted">浏览器里用的是浏览器自带的语音识别，要联网。手机上用离线模型。</p>';
-  else if (st === 'nofile') body = `<p class="muted">模型约 240 MB，只需下载一次，之后断网也能听写。建议连接 Wi-Fi，下载时不要关闭应用。</p>
+  else if (st === 'nofile') body = `<p class="muted">模型约 240 MB，只需下载一次，之后断网也能听写。建议连接 Wi-Fi，下载时停留在 Fortis，不要锁屏。</p>
       ${Voice.err ? `<p class="warn-t">${esc(Voice.err)}</p>` : ''}<div class="row wrap"><button class="btn go small" data-act="vDown" data-src="cn">从国内源下载</button><button class="btn ghost small" data-act="vDown" data-src="intl">从国际源下载</button><button class="btn ghost small" data-act="vImport">从文件导入</button></div>`;
   else if (st === 'downloading' || st === 'importing') body = `<p>${st === 'importing' ? '正在导入' : '正在下载'} <b id="vPct">${Voice.pct}%</b></p><p class="muted">完成前不要关闭应用。</p>`;
   else if (st === 'loading') body = '<p class="muted">正在加载模型，几秒钟。</p>';
   else if (st === 'ready') body = '<p class="muted">已就绪。在日程和饮食打卡的输入框旁边，按住麦克风说话，松开就识别。</p><button class="btn ghost small" data-act="vDel">删除模型（腾出 240 MB）</button>';
-  else body = `<p class="warn-t">${esc(Voice.err)}</p><button class="btn ghost small" data-act="vDel">删除模型</button>`;
+  else body = `<p class="warn-t">${esc(Voice.err)}</p><div class="row wrap"><button class="btn go small" data-act="vLoad">重新加载</button><button class="btn ghost small" data-act="vDel">删除模型</button></div>`;
   return `<section class="sheet"><h2>离线语音</h2>${body}</section>`;
 }
 const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
@@ -358,7 +365,7 @@ let micSess = null;
 async function micDown(el) {
   if (Voice.state === 'ready') {
     micSess = { el, t: Date.now() }; el.classList.add('rec'); N.buzz(20);
-    try { await N.P('Speech').start(); } catch (e) { el.classList.remove('rec'); micSess = null; toast((e && e.message) || '没法录音'); }
+    try { const r = await N.P('Speech').start(); if (r && r.granted) { el.classList.remove('rec'); micSess = null; toast('麦克风已允许，请重新按住说话'); } } catch (e) { el.classList.remove('rec'); micSess = null; toast((e && e.message) || '没法录音'); }
   } else if (Voice.state === 'web') {
     const R = window.SpeechRecognition || window.webkitSpeechRecognition; const rec = new R(); rec.lang = 'zh-CN'; rec.interimResults = false;
     micSess = { el, web: rec, text: '' }; el.classList.add('rec');
@@ -404,7 +411,7 @@ document.addEventListener('click', e => {
   switch (a) {
     case 'agDay': V.agDate = el.dataset.d === today() ? null : el.dataset.d; render(); break;
     case 'agParse': { const inp = $('#agIn'); const txt = (inp && inp.value || '').trim(); if (!txt) { toast('先说或写一句'); break; }
-      const rows = parseAgenda(txt, agDate()); if (!rows.length) { toast('没听出时间和事情，换个说法试试'); break; }
+      const rows = parseAgenda(txt, today(), agDate()); if (!rows.length) { toast('没听出时间和事情，换个说法试试'); break; }
       openAgendaCard(rows); modal.src = txt; drawModal(); break; }
     case 'agAdd': openAgendaCard([{ title: '', date: agDate(), time: '', end: '', repeat: 'once', days: [], remind: 10, note: '' }]); break;
     case 'agRowAdd': modal.rows.push({ title: '', date: modal.rows[modal.rows.length - 1].date, time: '', end: '', repeat: 'once', days: [], remind: 10, note: '' }); drawModal(); break;
@@ -457,6 +464,7 @@ document.addEventListener('click', e => {
     // 语音
     case 'vDown': voiceDownload(el.dataset.src); break;
     case 'vImport': voiceImport(); break;
+    case 'vLoad': voiceInit(true); break;
     case 'vDel': voiceDelete(); break;
   }
 });

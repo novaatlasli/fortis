@@ -93,6 +93,8 @@ with sync_playwright() as pw:
     pg = start(a); ok(pg.evaluate('[Object.keys(S.logs).length, S.logs[today()].water, S.agenda.map(x => x.id).join()]') == [61, 800, 'e2,e9'], '恢复后临时本并回，原有数据不丢', str(pg.evaluate('S.logs[today()]')))
     ok(pg.evaluate("localStorage.getItem('fortis.v1.temp')") is None, '临时本只并一次')
 
+    # 日期从今天算，不受正在看的那天影响
+    ok(pg.evaluate("(()=>{ const d = addDays(today(), 1); return [parseAgenda('明天下午三点开会', today(), d)[0].date === d, parseAgenda('三点开会', today(), d)[0].date === d, parseAgenda('今天晚上八点视频', today(), d)[0].date === today()].join() })()") == 'true,true,true', '说“明天”按今天算')
     # 记忆
     J = lambda s: pg.evaluate('(async () => { ' + s + ' })()')
     J("await Mem.add({tier:'core', text:'对花生过敏的朋友叫小林'}); await Mem.add({tier:'stage', text:'准备三月的羽毛球男单比赛', starts:'2026-12-23', ends:'2027-03-10'}); await Mem.add({tier:'stage', text:'已经过期的事', starts:'2026-01-01', ends:'2026-02-01'});")
@@ -131,6 +133,20 @@ with sync_playwright() as pw:
     pg.evaluate("(async()=>{ await Mem.say('user','第一台手机说的话','c1'); })()"); r = pg.evaluate('Sync.now(S)'); ok(r.get('code') == 'choose', '两台都改过时让作者选'); r = pg.evaluate('Sync.now(S, {overwrite: true})'); ok(r['ok'], '选择覆盖', str(r))
     ok(pg.evaluate("(async()=>(await Mem.search('手机说的话')).length)()") == 2, '对话两边合并，不会丢')
 
+    # 恢复之后，之前排好的定时上传不能把旧数据传上去
+    e = Phone('e'); p5 = start(e); p5.evaluate("window.setTimeout = (f => (fn, t) => f(fn, t === 90000 ? 1500 : t))(window.setTimeout); S.settings.syncToken = 'good'; save()"); cloud = gh.files['data/fortis.json']
+    p5.evaluate("pullOpen(false)"); p5.wait_for_selector('[data-act=pullDo]'); p5.click('[data-act=pullDo]'); p5.wait_for_timeout(3000); ok(len(json.loads(gh.files['data/fortis.json'])['logs']) == 61 and p5.evaluate('Object.keys(S.logs).length') == 61, '恢复后云端不会被旧数据盖掉'); gh.files['data/fortis.json'] = cloud
+    # 导入带 lastSync 的旧备份，不能当成同一台
+    f = Phone('f'); p6 = start(f); p6.evaluate("modal = {kind:'import', data: {logs: {'2026-12-01': {sets: {}}}, lastSync: 5, settings: {}}}; drawModal()"); p6.click('[data-act=doImport]'); p6.evaluate("S.settings.syncToken = 'good'"); ok(p6.evaluate('Sync.now(S)').get('code') == 'choose', '导入旧备份后仍会先询问'); stop(f, p6)
+    # 数据库打不开时不同步，令牌不落明文
+    f.fail_open = True; f.secrets['syncToken'] = 'good'; p6 = start(f); p6.evaluate('addWater(100)'); ok(p6.evaluate('Store.mode') == 'temp' and p6.evaluate('Sync.now(S)')['ok'] is False and 'good' not in p6.evaluate("localStorage.getItem('fortis.v1.temp')"), '临时本不上传、不含令牌')
+    # 迁移核对失败，下次从旧存档重来
+    g = Phone('g'); dup = dict(old, agenda=[{'id': 'x', 'title': '甲', 'date': '2026-12-25'}, {'id': 'x', 'title': '乙', 'date': '2026-12-26'}]); q = g.FortisDb_query; g.FortisDb_query = lambda a: {'rows': []} if 'FROM logs' in a['sql'] else q(a)
+    p7 = start(g, {'fortis.v1': json.dumps(dup)}); ok(p7.evaluate('Store.mode') == 'local' and p7.evaluate('Object.keys(S.logs).length') == 60, '核对不通过就继续用旧存档'); p7.evaluate('addWater(200)'); stop(g, p7)
+    g.FortisDb_query = q; p7 = start(g); ok(p7.evaluate('[Store.mode, S.logs[today()].water, Object.keys(S.logs).length, S.agenda.length].join()') == 'db,200,61,2', '下次重新迁移，期间的记录和重复编号的日程都不丢', p7.evaluate('[Store.mode, JSON.stringify(S.logs[today()]), Object.keys(S.logs).length, S.agenda.length].join()'))
+    # 语音模型连续把应用带崩
+    p7.evaluate("localStorage.setItem('fortis.asrTries', 2)"); ok(p7.evaluate("(async () => { const c = Capacitor.Plugins; const o = N.P; Capacitor.Plugins.Filesystem = { stat: async a => ({ size: a.path.endsWith('onnx') ? 239233841 : 315894 }), getUri: async () => ({ uri: 'x' }) }; await voiceInit(); return Voice.state })()") == 'error', '语音模型连续加载中断后不再自动加载')
+
     # 导出、导入
     exp = pg.evaluate("(async()=>{ const f = N.exportFile; N.isNative; let t; const o = Object.assign({}, S, {settings: Object.assign({}, S.settings, {syncToken: ''})}); o.memory = await Mem.dump(); return JSON.stringify(o); })()"); ok('good' not in exp, '备份文件不含令牌')
     c = Phone('c'); p3 = start(c); p3.evaluate("t => { modal = {kind:'import', data: JSON.parse(t)}; drawModal(); }", exp); p3.click('[data-act=doImport]'); p3.wait_for_timeout(500); ok(p3.evaluate("(async()=>[Object.keys(S.logs).length, (await Mem.search('手机说的话')).length].join())()") == '61,2', '备份文件在新手机上能完整导入')
@@ -146,7 +162,7 @@ with sync_playwright() as pw:
     pg.click('[data-act=memOpen]'); pg.wait_for_timeout(300); pg.screenshot(path=shots / 'mem1.png'); 
     for t in ['stage', 'daily', 'pending', 'log']: pg.click(f'[data-act=memTab][data-k={t}]'); pg.wait_for_timeout(200); pg.screenshot(path=shots / f'mem_{t}.png')
     pg.click('[data-act=memTab][data-k=core]'); pg.wait_for_timeout(200); pg.click('[data-act=memNew]'); pg.fill('#memText', '界面上新建的'); pg.click('[data-act=memTier][data-k=stage]'); ok(pg.input_value('#memText') == '界面上新建的', '切换层级不丢已填内容'); pg.screenshot(path=shots / 'mem_new.png'); pg.click('[data-act=memSave]'); pg.wait_for_timeout(300)
-    pg.fill('#memQ', '界面'); pg.click('[data-act=memFind]'); pg.wait_for_timeout(200); ok(pg.locator('.mrow').count() == 1, '界面搜索'); pg.click('[data-act=modeClose]'); pg.wait_for_timeout(200)
+    pg.fill('#memQ', '界面'); pg.click('[data-act=memFind]'); pg.wait_for_timeout(200); ok(pg.locator('.mrow').count() == 1, '界面搜索'); pg.click('.mrow'); pg.wait_for_timeout(200); pg.fill('#memText', '界面上改过的'); pg.click('[data-act=memSave]'); pg.wait_for_timeout(400); ok('改过的' in pg.inner_text('.mrow'), '从搜索结果里改完，列表跟着更新'); pg.click('[data-act=modeClose]'); pg.wait_for_timeout(200)
     ok('samsung' in pg.evaluate('diagText()'), '诊断信息'); print(pg.evaluate('diagText()')); pg.click('[data-act=notifyTest]'); pg.wait_for_timeout(200); ok(any(x['id'] == 900 for x in a.notes), '测试通知已排')
     for t in ['today', 'agenda', 'train', 'rec', 'plan']: pg.click(f'.nav [data-tab={t}]'); pg.wait_for_timeout(120)
     ok(not errs, '没有脚本错误', str(errs)); br.close()

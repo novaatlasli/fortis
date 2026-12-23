@@ -56,6 +56,7 @@ const span = m => m.starts ? `${m.starts} 至 ${m.ends}` : '';
 async function memLoad() {
   const t = Base.tier;
   try { Base.data = t === 'pending' ? await Mem.pending() : t === 'log' ? await Mem.log(Date.now() - 30 * 864e5) : await Mem.list(t); } catch (e) { Base.data = []; toast('读取失败：' + e.message); }
+  if (Base.hits && Base.q) { try { Base.hits = await Mem.search(Base.q); } catch (e) {} }
   await loadCounts(); if (V.mode === 'memory' && Base.tier === t) render();
 }
 function modeMemory() {
@@ -135,7 +136,7 @@ document.addEventListener('click', async e => {
     case 'passSave': { const a = $('#pass1').value, b = $('#pass2').value; if (a !== b) { toast('两次输入不一致'); break; } if (a.length < 8) { toast('口令至少 8 个字符'); break; }
       modal.busy = true; drawModal(); try { const had = await Sync.setPass(S, a); Base.hasKey = true; modal = null; drawModal(); render(); toast(had ? '口令正确，已启用加密同步' : '已启用加密同步'); syncTap(); } catch (err) { modal = { kind: 'pass' }; drawModal(); toast(err.message); } break; }
     case 'syncPull': pullOpen(false); break;
-    case 'pullDo': { modal = null; drawModal(); toast('正在恢复'); try { const t = S.settings.syncToken, s = await Sync.pullPlain(S); S = migrate(s); S.settings.syncToken = t; S.lastSync = Date.now(); Store.put(S); const n = await Sync.pullPrivate(S); N.scheduleDaily(S.settings); scheduleAgenda(); render(); toast(n ? '已恢复，记忆已合并' : '已恢复'); } catch (err) { toast(err.message || '恢复失败'); } break; }
+    case 'pullDo': { modal = null; drawModal(); toast('正在恢复'); try { const n = await Sync.hold(async () => { const t = S.settings.syncToken, s = await Sync.pullPlain(S); S = migrate(s); S.settings.syncToken = t; S.lastSync = Date.now(); Store.put(S); await Store.flush(); return Sync.pullPrivate(S); }); N.scheduleDaily(S.settings); scheduleAgenda(); render(); toast(n ? '已恢复，记忆已合并' : '已恢复'); } catch (err) { toast(err.message || '恢复失败'); } break; }
     case 'pushDo': modal = null; drawModal(); syncTap({ overwrite: true }); break;
     case 'diagCopy': { const txt = await diagText(); try { await navigator.clipboard.writeText(txt); toast('已复制，可以粘贴到微信'); } catch (err) { modal = { kind: 'text', txt }; drawModal(); } break; }
     case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
