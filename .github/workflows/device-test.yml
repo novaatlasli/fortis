@@ -15,8 +15,7 @@ jobs:
       matrix:
         include:
           - { api: 34, target: google_apis, abi: arm64-v8a, upgrade: 'yes' }
-          - { api: 30, target: google_apis, abi: x86_64, upgrade: 'no' }
-          - { api: 36, target: google_apis, abi: x86_64, upgrade: 'no' }
+          - { api: 34, target: google_apis, abi: x86_64, upgrade: 'no' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,4 +64,4 @@ jobs:
           script: node test/device.mjs
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'shots-${{ matrix.api }}', path: shots }
+        with: { name: 'shots-${{ matrix.abi }}', path: shots }

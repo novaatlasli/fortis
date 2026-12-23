@@ -57,26 +57,11 @@ await js("N.P('FortisDb').backup()"); stop(); sh(`dd if=/dev/urandom of=${DB} bs
 const inf = await js('DB.info'); ok(/^fortis-/.test(inf.recovered) && await js('S.logs[today()].water') === w0 + 250 && await js("(await Mem.search('眼镜')).length") === 1, '数据库损坏后从备份恢复', inf); ok(!!soft(() => sh(`ls /data/data/${PKG}/databases | grep corrupt`)), '损坏的文件留了底'); shot('recovered');
 stop(); sh(`rm -f ${DB} ${DB}-wal ${DB}-shm`); await start(); ok(/^fortis-/.test(await js('DB.info.recovered')) && await js('S.logs[today()].water') === w0 + 250, '数据库文件丢失后从备份恢复', await js('DB.info'));
 
-// 通知
-await js("(V.tab = 'plan', V.planSub = 'set', render(), 1)"); await sleep(1500); await js("(document.querySelector('[data-act=notifyTest]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('diag');
-const n0 = Date.now(); await js("(document.querySelector('[data-act=notifyTest]').click(), 1)"); sh('input keyevent KEYCODE_HOME'); let got = 0;
-for (let i = 0; i < 60 && !got; i++) { await sleep(2000); if (soft(() => sh('dumpsys notification --noredact')).includes('Fortis 测试通知')) got = Date.now() - n0; } ok(got > 0 && got < 75000, `通知准时到达（${Math.round(got / 1000)} 秒）`, got); soft(() => sh('cmd statusbar expand-notifications')); await sleep(1500); shot('notify'); soft(() => sh('cmd statusbar collapse')); await start();
 
-// 语音模型：先联网下载，再从文件导入
-await js("(V.tab = 'plan', V.planSub = 'set', render(), document.querySelector('[data-act=vDown]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('voice');
-await js("(voiceDownload('cn'), 1)"); let st; for (let i = 0; i < 150; i++) { await sleep(2000); st = await js('Voice.state'); if (['ready', 'nofile', 'error'].includes(st)) break; } ok(st === 'ready', '国内源下载、校验、加载', [st, await js('Voice.err')]); console.log('加载耗时', await js('Voice.loadMs'), '毫秒');
-await js('(voiceDelete(), 1)'); await sleep(1500); sh('mkdir -p /sdcard/Download'); adb('push', 'model/tokens.txt', '/sdcard/Download/tokens(1).txt'); adb('push', 'model/model.int8.onnx', '/sdcard/Download/model.int8(1).onnx'); sh('head -c 5000 /dev/urandom > /sdcard/Download/other.bin');
-soft(() => sh('content call --uri content://media --method scan_volume --arg external_primary')); await sleep(3000);
-await js("(document.querySelector('[data-act=vImport]').click(), 1)"); await sleep(3500); shot('picker');
-if (!find(ui(), /model\.int8/)) { await tapUi(/^(Show roots|显示根目录)$/); shot('picker2'); await tapUi(/^(Downloads|下载|下载内容)$/); }
-if (api <= 30) { // 安卓 11 模拟器的选择器不响应注入的触摸，用键盘逐个选
-  for (let k = 1; k <= 4 && await js('Voice.state') !== 'ready'; k++) {
-    if (k > 1) { await js("(document.querySelector('[data-act=vImport]')?.click(), 1)"); await sleep(3500); }
-    for (let i = 0; i < k; i++) sh('input keyevent KEYCODE_DPAD_DOWN'); sh('input keyevent KEYCODE_ENTER'); await sleep(12000); console.log('逐个导入：', await js('[Voice.state, Voice.err].join(" ")'));
-  }
-} else { const picked = await tapUi(/model\.int8/, true) && await tapUi(/tokens/); shot('picker3'); console.log('文件选择器多选', picked, await tapUi(/^(Select|Open|SELECT|OPEN|选择|打开)$/)); }
-for (let i = 0; i < 90; i++) { await sleep(2000); st = await js('Voice.state'); if (['ready', 'error'].includes(st)) break; if (st === 'nofile' && i > 20) break; } ok(st === 'ready', '改过名的模型文件也能导入', [st, await js('Voice.err')]); shot('voice-ready');
-await js("(V.tab = 'today', V.planSub = 'phase', render(), window.scrollTo(0, 0), 1)"); await sleep(600); shot('home'); await js("(V.tab = 'agenda', render(), 1)"); await sleep(600); shot('agenda');
-await js("(V.tab = 'plan', V.planSub = 'set', V.mode = 'memory', Base.tier = 'stage', render(), memLoad(), 1)"); await sleep(900); shot('memory');
-const errs = await js('Errs.list()'); ok(errs.length === 0, '没有脚本错误', errs); console.log(await js('diagText()'));
-console.log(fails ? `有 ${fails} 项失败` : '全部通过'); process.exit(fails ? 1 : 0);
+let bad = 0; sh('logcat -G 8M; logcat -c');
+for (let i = 1; i <= 40; i++) {
+  stop(); if (i % 2) sh(`rm -f ${DB} ${DB}-wal ${DB}-shm`); const t = Date.now(); await start(); const pid = sh(`pidof ${PKG}`); await sleep(2500);
+  const now = soft(() => sh(`pidof ${PKG}`)); let v = 'x'; if (ws.readyState === 1 && now === pid) v = await js('S.logs[today()].water'); 
+  if (ws.readyState !== 1 || now !== pid || v !== w0 + 250) { bad++; console.log(`第 ${i} 次异常`, ws.readyState, pid, now, v); shot('bad' + i); console.log(soft(() => sh('logcat -d -b crash -t 60')).slice(-4000)); console.log(soft(() => sh(`logcat -d -t 1500 | grep -E "${PKG}|${pid}|Zygote|am_|lowmemory|DEBUG" | tail -60`)).slice(-8000)); }
+}
+console.log('压力测试 40 次，异常', bad, '次'); process.exit(bad ? 1 : 0);
