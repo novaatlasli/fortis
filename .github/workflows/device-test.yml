@@ -65,4 +65,4 @@ jobs:
           script: node test/device.mjs
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: shots-${{ matrix.api }}, path: shots }
+        with: { name: 'shots-${{ matrix.api }}', path: shots }
