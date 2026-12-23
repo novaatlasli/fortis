@@ -124,7 +124,7 @@ with sync_playwright() as pw:
     raw = a.secrets['dataKey']; ok(J(f"const o = await Sync.seal('{raw}','private/a.enc','x'); try {{ await Sync.unseal('{raw}','private/b.enc',o); return 0 }} catch (e) {{ return 1 }}") == 1, '密文换了文件名就解不开')
 
     # 第二台手机：不能悄悄覆盖云端
-    b = Phone('b'); p2 = start(b); p2.evaluate("S.settings.syncToken = 'good'; save()"); r = p2.evaluate('Sync.now(S)'); ok(r.get('code') == 'choose' and len(json.loads(gh.files['data/fortis.json'])['logs']) == 61, '新手机不会把云端记录冲掉', str(r))
+    b = Phone('b'); p2 = start(b); ok(p2.evaluate('Store.mode') == 'db', '全新安装，数据库打开', p2.evaluate('Store.note')); p2.evaluate("S.settings.syncToken = 'good'; save()"); r = p2.evaluate('Sync.now(S)'); ok(r.get('code') == 'choose' and len(json.loads(gh.files['data/fortis.json'])['logs']) == 61, '新手机不会把云端记录冲掉', str(r))
     p2.evaluate("syncTap()"); p2.wait_for_selector('[data-act=pullDo]'); p2.evaluate("Sync.setPass(S, '一段够长的口令 2026')"); p2.wait_for_timeout(1500); p2.click('[data-act=pullDo]'); p2.wait_for_timeout(1200)
     ok(p2.evaluate('Object.keys(S.logs).length') == 61 and p2.evaluate("(async()=>(await Mem.search('快递')).length)()") == 2, '第二台手机完整恢复，包括加密部分')
     p2.evaluate("(async()=>{ await Mem.say('user','第二台手机说的话','c2'); S.logs[today()].water = 999; save(); await Store.flush(); })()"); ok(p2.evaluate('Sync.now(S)')['ok'], '第二台手机上传')

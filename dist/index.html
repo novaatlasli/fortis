@@ -283,6 +283,7 @@ input.need { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(
 .mrow .warn-t { margin-left: 10px; }
 </style></head>
 <body><div class="bg" aria-hidden="true"></div><main class="app" id="main"></main><nav class="nav" id="nav" aria-label="主导航"></nav><div id="modal"></div>
+<script>try{new Function('var a;return a?.b??1')}catch(e){document.body.innerHTML='<p style="padding:80px 28px;font:17px/1.7 sans-serif;color:#fff">系统网页组件版本过低，Fortis 无法运行。<br>请在手机的应用商店更新 Android System WebView（系统网页组件）或升级系统，再重新打开。<br><br>'+navigator.userAgent+'</p>'}</script>
 <script>// Fortis — 计划内容（来自《健身计划（2026年12月—2027年5月）》）
 const PLAN = {
   name: 'Fortis',
@@ -1283,7 +1284,7 @@ function defaults() {
     v: 1,
     settings: { wake: '07:00', sleep: '23:00', train: '16:30', start: PLAN.defaultStart, studyMin: 45, breakMin: 2,
       reminders: { morning: true, train: true, stretch: true, bed: true }, syncToken: '', syncRepo: 'novaatlasli/fortis-data' },
-    levels, logs: {}, weekly: {}, tests: {}, levelHistory: [], study: null, sleepStart: null, created: new Date().toISOString(),
+    levels, logs: {}, weekly: {}, tests: {}, levelHistory: [], agenda: [], baseEdit: {}, study: null, sleepStart: null, created: new Date().toISOString(),
   };
 }
 function migrate(s) {

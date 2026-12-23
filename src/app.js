@@ -78,7 +78,7 @@ function defaults() {
     v: 1,
     settings: { wake: '07:00', sleep: '23:00', train: '16:30', start: PLAN.defaultStart, studyMin: 45, breakMin: 2,
       reminders: { morning: true, train: true, stretch: true, bed: true }, syncToken: '', syncRepo: 'novaatlasli/fortis-data' },
-    levels, logs: {}, weekly: {}, tests: {}, levelHistory: [], study: null, sleepStart: null, created: new Date().toISOString(),
+    levels, logs: {}, weekly: {}, tests: {}, levelHistory: [], agenda: [], baseEdit: {}, study: null, sleepStart: null, created: new Date().toISOString(),
   };
 }
 function migrate(s) {
