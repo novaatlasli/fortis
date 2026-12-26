@@ -2,7 +2,7 @@
 import json, os, pathlib, tempfile
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent; H = (ROOT / 'dist/index.html').read_text(); D = os.environ.get('SHOTS', tempfile.mkdtemp()) + '/u_'; got = {}; errs = []
-def put(k, v): got[k] = v; print(k, v)
+def put(k, *v): got[k] = v[-1] if len(v) == 1 else list(v); print(k, *v)
 INIT="""window.SpeechRecognition=function(){this.start=()=>{};this.stop=()=>{this.onresult({results:[[{transcript:window.__say||'明天下午3点，开会提前19分钟提醒，中午吃了番茄炒蛋盖饭，喝了两杯水，肩膀有点疼'}]]});setTimeout(()=>this.onend(),10)};this.abort=()=>{window.__ab=1}};"""
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path='/usr/bin/google-chrome'); c=b.new_context(viewport={'width':390,'height':844},timezone_id='Asia/Shanghai',has_touch=True,is_mobile=True); c.add_init_script(INIT); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e))); g.on('console',lambda m:m.type == 'error' and errs.append(m.text[:300]))
