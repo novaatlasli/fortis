@@ -1,19 +1,25 @@
 // 私人秘书：日程、自然语言解析、饮食打卡、喝水、离线语音、左右滑切换
 /* ---------- 日程数据 ---------- */
-const REPEAT_NAME = { once: '一次', daily: '每天', weekdays: '工作日', weekly: '每周' };
+const REPEAT_NAME = { once: '一次', daily: '每天', weekdays: '工作日', weekly: '每周', biweekly: '每两周', monthly: '每月', yearly: '每年' };
 const REMIND_OPTS = [[-1, '不提醒'], [0, '准时'], [5, '提前 5 分钟'], [10, '提前 10 分钟'], [15, '提前 15 分钟'], [30, '提前 30 分钟'], [60, '提前 1 小时']];
+const remindOpts = cur => (REMIND_OPTS.some(x => x[0] === +cur) ? REMIND_OPTS : REMIND_OPTS.concat([[+cur, remindName(+cur)]])).map(([v, n]) => `<option value="${v}" ${+cur === v ? 'selected' : ''}>${n}</option>`).join('');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function agendaInit() {
   S.agenda = S.agenda || []; S.baseEdit = S.baseEdit || {};
 }
 function occurs(ev, s) {
   if ((ev.skip || []).includes(s)) return false;
-  if (ev.repeat === 'once' || !ev.repeat) return ev.date === s;
+  if (ev.repeat === 'once' || !ev.repeat) return ev.dateEnd ? s >= ev.date && s <= ev.dateEnd : ev.date === s;
   if (s < ev.date) return false;
   const wd = parse(s).getDay();
   if (ev.repeat === 'daily') return true;
   if (ev.repeat === 'weekdays') return wd >= 1 && wd <= 5;
   if (ev.repeat === 'weekly') return (ev.days || []).includes(wd);
+  if (ev.repeat === 'biweekly') return (ev.days || []).includes(wd) && (diffDays(mondayOf(ev.date), mondayOf(s)) / 7) % 2 === 0;
+  if (ev.repeat === 'monthly' || ev.repeat === 'yearly') { // 31 号遇到小月，放在当月最后一天
+    const a = parse(ev.date), b = parse(s); if (ev.repeat === 'yearly' && a.getMonth() !== b.getMonth()) return false;
+    return b.getDate() === Math.min(a.getDate(), new Date(b.getFullYear(), b.getMonth() + 1, 0).getDate());
+  }
   return false;
 }
 /* 把基础时间线、改动和自己加的事项合成一天的日程 */
@@ -26,106 +32,15 @@ function dayTimeline(s) {
     const e = Object.assign({}, S.baseEdit[it.id] || {}, day[it.id] || {});
     if (e.hidden) return;
     items.push(Object.assign({}, it, { base: true, t: e.t ? toT(e.t, it.t) : it.t, tt: e.tt || it.tt, td: e.td != null && e.td !== '' ? e.td : it.td,
-      edited: !!(S.baseEdit[it.id] || day[it.id]), remind: e.remind != null ? e.remind : -1 }));
+      edited: !!(S.baseEdit[it.id] || day[it.id]), remind: e.remind != null ? e.remind : -1, muted: e.remind === -1 }));
   });
   S.agenda.filter(ev => occurs(ev, s)).forEach(ev => {
     let t = ev.time ? mins(ev.time) : tl.W + 1; if (ev.time && t < tl.W - 60 && tl.Sl > 1440) t += 1440;
-    items.push({ ev: ev.id, t, allDay: !ev.time, tt: ev.title || '（没写事项）', td: [ev.end ? `到 ${ev.end}` : '', ev.note || ''].filter(Boolean).join('，'),
+    items.push({ ev: ev.id, t, allDay: !ev.time, tt: ev.title || '（没写事项）', td: [ev.end ? `到 ${ev.end}` : '', ev.dateEnd ? `至 ${shortDate(ev.dateEnd)}` : '', ev.note || ''].filter(Boolean).join('，'),
       remind: ev.remind, repeat: ev.repeat });
   });
   items.sort((a, b) => a.t - b.t || (a.ev ? 1 : 0) - (b.ev ? 1 : 0));
   return { items, W: tl.W, Sl: tl.Sl };
-}
-
-/* ---------- 自然语言 → 日程 ---------- */
-const CN_D = '零〇一二两三四五六七八九十';
-const NUM = `(?:\\d{1,2}|[${CN_D}]{1,3})`;
-const WD_MAP = { 日: 0, 天: 0, 七: 0, 7: 0, 一: 1, 1: 1, 二: 2, 2: 2, 三: 3, 3: 3, 四: 4, 4: 4, 五: 5, 5: 5, 六: 6, 6: 6 };
-function cn2n(x) {
-  if (x == null) return null; x = String(x).replace(/^[零〇]/, ''); if (x === '') return 0;
-  if (/^\d+$/.test(x)) return +x; return cnNum(x);
-}
-/* ref：“今天、明天”从哪天算；def：没说日期时放在哪天（日程页正在看的那天） */
-function parseAgenda(text, ref, def) {
-  ref = ref || today();
-  const ctx = { date: null, pm: false, def: def || ref };
-  const parts = text.replace(/\s+/g, ' ').split(/[，,。；;！!？?\n]|然后|接着|之后再/).map(x => x.trim()).filter(Boolean);
-  const out = [];
-  parts.forEach(c => { const r = parseClause(c, ctx, ref); if (!r) return; if (r.onlyRemind != null) { if (out.length) out[out.length - 1].remind = r.onlyRemind; return; } out.push(r); });
-  return out;
-}
-function parseClause(c, ctx, ref) {
-  ctx.text = c; let rest = c; const cut = re => { const m = rest.match(re); if (m) rest = rest.replace(m[0], ' '); return m; };
-  const r = { title: '', date: null, time: '', end: '', repeat: 'once', days: [], remind: 10, note: '', approx: false };
-  // 重复
-  let m;
-  if ((m = cut(/每个?工作日|工作日(每天)?|周一到周五每天|每周一到周五/))) r.repeat = 'weekdays';
-  else if ((m = cut(/每(天|日)|天天/))) r.repeat = 'daily';
-  else if ((m = cut(/每(个)?(周|星期|礼拜)([一二三四五六日天1-7、和及与,]+)/))) { r.repeat = 'weekly'; r.days = [...new Set([...m[3]].map(ch => WD_MAP[ch]).filter(x => x != null))]; }
-  // 提醒
-  if ((m = cut(/(不用|不要|别)提醒(我)?/))) r.remind = -1;
-  else if ((m = cut(new RegExp(`提前(${NUM}|半)(个)?(分钟|分|小时)(提醒(我)?)?`)))) { const n = m[1] === '半' ? 0.5 : cn2n(m[1]); r.remind = Math.round(m[3] === '小时' ? n * 60 : n); }
-  else if ((m = cut(/(到时候|到点)?提醒(我|一下)?/))) r.remind = 0;
-  // 相对时间：半小时后、20 分钟后
-  if ((m = cut(new RegExp(`(${NUM}|半)(个)?(小时|分钟)(后|以后|之后)`)))) {
-    const n = m[1] === '半' ? 0.5 : cn2n(m[1]); const d = new Date(Date.now() + (m[3] === '小时' ? n * 60 : n) * 60000);
-    r.date = ymd(d); r.time = fmt(d.getHours() * 60 + d.getMinutes()); if (r.remind === 10) r.remind = 0;
-  }
-  // 日期
-  const base = parse(ref); const wdNow = base.getDay();
-  if ((m = cut(/大后天/))) r.date = addDays(ref, 3);
-  else if ((m = cut(/后天/))) r.date = addDays(ref, 2);
-  else if ((m = cut(/明天|明早|明晚|明儿/))) { r.date = addDays(ref, 1); if (/晚/.test(m[0])) ctx.forcePm = true; }
-  else if ((m = cut(/今天|今早|今晚|今儿/))) { r.date = ref; if (/晚/.test(m[0])) ctx.forcePm = true; }
-  else if ((m = cut(/(下下|下个?|这个?|本)?(周|星期|礼拜)([一二三四五六日天1-7])/))) {
-    const want = WD_MAP[m[3]]; const mon = mondayOf(ref); const off = (want + 6) % 7;
-    let d = addDays(mon, off); if (m[1] && m[1].startsWith('下下')) d = addDays(d, 14); else if (m[1] && m[1].startsWith('下')) d = addDays(d, 7); else if (!m[1] && d < ref) d = addDays(d, 7);
-    r.date = d;
-  } else if ((m = cut(new RegExp(`(${NUM})月(${NUM})(日|号)?`)))) {
-    const mo = cn2n(m[1]), dd = cn2n(m[2]); let y = base.getFullYear(); let d = ymd(new Date(y, mo - 1, dd)); if (diffDays(d, ref) > 1) d = ymd(new Date(y + 1, mo - 1, dd)); r.date = d;
-  } else if ((m = cut(new RegExp(`(${NUM})(号|日)`)))) {
-    const dd = cn2n(m[1]); let d = ymd(new Date(base.getFullYear(), base.getMonth(), dd)); if (d < ref) d = ymd(new Date(base.getFullYear(), base.getMonth() + 1, dd)); r.date = d;
-  }
-  // 时段
-  let period = null;
-  if ((m = cut(/凌晨|半夜|夜里|早上|早晨|清早|上午|中午|下午|傍晚|晚上|晚间|今晚|夜晚/))) period = m[0];
-  if (!period && ctx.forcePm) period = '晚上';
-  ctx.forcePm = false;
-  // 时刻
-  const TIME = `(${NUM})\\s*(?:[:：](\\d{2})|点(?:钟)?\\s*(半|一刻|三刻|多|(?:${NUM})分?)?)`;
-  if (!r.time && (m = cut(new RegExp(`${TIME}\\s*(?:到|至|-|~|—|－)\\s*(?:(凌晨|早上|上午|中午|下午|傍晚|晚上))?\\s*${TIME}`)))) {
-    r.time = hm(m[1], m[2], m[3], period, ctx, r); r.end = hm(m[5], m[6], m[7], m[4] || period, ctx, r, mins(r.time));
-  } else if (!r.time && (m = cut(new RegExp(TIME)))) r.time = hm(m[1], m[2], m[3], period, ctx, r);
-  if (!r.time && period && !/凌晨|半夜|夜里/.test(period)) { /* 只说了“下午”：不猜具体时间，留给你填 */ r.note = `${period}`; }
-  // 事项
-  let t = rest.replace(/\s+/g, '').replace(/^[的在,，、]+/, '');
-  for (let k = 0; k < 4; k++) t = t.replace(/^(我们|我|要|得|需要|有个|有一个|有场|有|再|就|还|准备|打算|开始|记得|帮我|给我|加个|加一个|安排)/, '');
-  t = t.replace(/(了|吧|啊|呢|哦|一下)+$/, '').replace(/^(的|个)/, '');
-  const FIX = { 会: '开会', 课: '上课', 饭: '吃饭', 球: '打球', 干什么: '', 做什么: '', 干嘛: '', 什么: '' };
-  if (FIX[t] != null) t = FIX[t];
-  r.title = t;
-  if (!r.title && !r.time && !r.date) return r.remind !== 10 ? { onlyRemind: r.remind } : null;
-  if (r.date) ctx.date = r.date; else r.date = ctx.date || ctx.def;
-  if (r.repeat !== 'once' && !r.date) r.date = ref;
-  if (r.approx) r.note = (r.note ? r.note + '，' : '') + '说的是“' + c.match(new RegExp(`${NUM}点多`))?.[0] + '”，先按一刻记';
-  return r;
-}
-function hm(hs, mm, tail, period, ctx, r, after) {
-  let h = cn2n(hs); let mi = 0;
-  if (mm) mi = +mm; else if (tail === '半') mi = 30; else if (tail === '一刻') mi = 15; else if (tail === '三刻') mi = 45; else if (tail === '多') { mi = 15; r.approx = true; }
-  else if (tail) mi = cn2n(tail.replace('分', '')) || 0;
-  const P = period || '';
-  if (/下午|傍晚|晚上|晚间|今晚|夜晚/.test(P)) { if (h < 12) h += 12; ctx.pm = true; }
-  else if (/中午/.test(P)) { if (h <= 3) h += 12; }
-  else if (/凌晨|半夜|夜里|早上|早晨|清早|上午/.test(P)) { if (h === 12) h = 0; ctx.pm = false; }
-  else {
-    const prev = after != null ? after : ctx.last;
-    if (h <= 12 && prev != null && h * 60 + mi < prev && (h + 12) * 60 + mi > prev && h < 12) h += 12; // 承接前一个时间，比如“下午3点开会，5点吃饭”
-    else if (h >= 1 && h <= 6 && !/起床|早饭|早餐|跑步|晨/.test(ctx.text || '')) h += 12; // 没说上午下午时，1–6 点多半是下午
-  }
-  if (h >= 24) h -= 24;
-  const t = h * 60 + mi; ctx.last = t;
-  return fmt(t);
 }
 
 /* ---------- 日程页 ---------- */
@@ -152,7 +67,7 @@ function pageAgenda() {
     ${reps.length ? `<section class="sheet"><h2>重复的安排</h2>${reps.map(e => `<div class="check" data-act="agEdit" data-id="${e.id}"><span class="lab">${esc(e.title)}<small>${repeatText(e)} ${e.time || '全天'}${e.remind >= 0 ? '，提醒' : ''}</small></span><span class="muted">›</span></div>`).join('')}</section>` : ''}
     ${hiddenBase()}`;
 }
-function repeatText(e) { return e.repeat === 'weekly' ? '每周' + (e.days || []).slice().sort((a, b) => (a + 6) % 7 - (b + 6) % 7).map(d => '日一二三四五六'[d]).join('、') : REPEAT_NAME[e.repeat] || ''; }
+function repeatText(e) { return ['weekly', 'biweekly'].includes(e.repeat) ? REPEAT_NAME[e.repeat] + (e.days || []).slice().sort((a, b) => (a + 6) % 7 - (b + 6) % 7).map(d => '日一二三四五六'[d]).join('、') : (e.repeat === 'monthly' ? `每月 ${parse(e.date).getDate()} 日` : e.repeat === 'yearly' ? `每年 ${shortDate(e.date)}` : REPEAT_NAME[e.repeat]) || ''; }
 function hiddenBase() {
   const h = Object.keys(S.baseEdit || {}).filter(k => S.baseEdit[k].hidden); if (!h.length) return '';
   const names = { wake: '起床', morning: '早晨激活', breakfast: '早餐', lunch: '午餐', nap: '午睡', presnack: '训练前加餐', train: '训练', dinner: '晚餐', nsnack: '睡前加餐', evening: '睡前拉伸', bed: '上床' };
@@ -170,9 +85,9 @@ function agendaCardHtml() {
       <label>开始<input type="time" data-r="${k}" data-f="time" value="${r.time}"></label>
       <label>结束<input type="time" data-r="${k}" data-f="end" value="${r.end}"></label>
       <label>重复<select data-r="${k}" data-f="repeat">${Object.keys(REPEAT_NAME).map(x => `<option value="${x}" ${r.repeat === x ? 'selected' : ''}>${REPEAT_NAME[x]}</option>`).join('')}</select></label>
-      <label>提醒<select data-r="${k}" data-f="remind">${REMIND_OPTS.map(([v, n]) => `<option value="${v}" ${+r.remind === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>提醒<select data-r="${k}" data-f="remind">${remindOpts(r.remind)}</select></label>
     </div>
-    ${r.repeat === 'weekly' ? `<div class="row wrap" style="margin-top:6px">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${(r.days || []).includes(d) ? 'on' : ''}" data-act="agDayT" data-r="${k}" data-d="${d}">周${'日一二三四五六'[d]}</button>`).join('')}</div>` : ''}
+    ${['weekly', 'biweekly'].includes(r.repeat) ? `<div class="row wrap" style="margin-top:6px">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${(r.days || []).includes(d) ? 'on' : ''}" data-act="agDayT" data-r="${k}" data-d="${d}">周${'日一二三四五六'[d]}</button>`).join('')}</div>` : ''}
     <div class="field"><label>备注</label><input type="text" data-r="${k}" data-f="note" value="${esc(r.note || '')}" placeholder="地点、带什么"></div>
     ${!r.time ? '<p class="muted">没有时间就是全天事项，排在一天最前面。</p>' : ''}
     ${M.mode === 'new' && rows.length > 1 ? `<button class="btn ghost small" data-act="agRowDel" data-r="${k}">这条不要</button>` : ''}
@@ -193,7 +108,7 @@ function baseCardHtml() {
     <div class="spread"><b>改计划里的“${esc(M.orig.tt)}”</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
     <div class="field"><label>名称</label><input type="text" data-bf="tt" value="${esc(r.tt)}"></div>
     <div class="ag-grid"><label>时间<input type="time" data-bf="t" value="${r.t}"></label>
-      <label>提醒<select data-bf="remind">${REMIND_OPTS.map(([v, n]) => `<option value="${v}" ${+r.remind === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <label>提醒<select data-bf="remind">${remindOpts(r.remind)}</select></label></div>
     <div class="field"><label>内容</label></div><textarea data-bf="td" rows="3" class="ta">${esc(r.td)}</textarea>
     <div class="seg2" style="margin-top:10px"><button class="chip ${r.scope === 'day' ? 'on' : ''}" data-act="bScope" data-v="day">只改 ${shortDate(agDate())}</button><button class="chip ${r.scope === 'always' ? 'on' : ''}" data-act="bScope" data-v="always">以后都这样</button></div>
     <p class="muted">${['train'].includes(M.id) ? '训练时间改“以后都这样”，等于改了设置里的训练时间。' : '“以后都这样”的时间固定下来，不再跟着起床、训练时间自动推算。'}</p>
@@ -203,31 +118,7 @@ function baseCardHtml() {
 }
 function openBaseEdit(id) {
   const s = agDate(); const it = dayTimeline(s).items.find(x => x.id === id); const orig = timeline(s).items.find(x => x.id === id); if (!it || !orig) return;
-  modal = { kind: 'base', id, orig, edited: it.edited, row: { tt: it.tt, td: it.td, t: fmt(it.t), remind: it.remind, scope: 'day' } }; drawModal();
-}
-
-/* ---------- 提醒 ---------- */
-async function scheduleAgenda() {
-  agendaInit(); const ln = N.P('LocalNotifications'); if (!ln) return;
-  const old = S.agendaNids || [];
-  if (old.length) await ln.cancel({ notifications: old.map(id => ({ id })) }).catch(() => {});
-  const list = []; let id = 2000; const now = Date.now(); const t0 = today();
-  S.agenda.forEach(ev => {
-    if (ev.remind == null || ev.remind < 0) return;
-    const at = (ev.time ? mins(ev.time) : 8 * 60) - ev.remind; const H = ((Math.floor(at / 60) % 24) + 24) % 24, Mi = ((at % 60) + 60) % 60;
-    const body = (ev.time ? ev.time + ' ' : '') + (ev.note || (ev.remind ? `${ev.remind} 分钟后开始` : '现在开始'));
-    if (ev.repeat === 'once' || !ev.repeat) {
-      const d = parse(ev.date); d.setHours(0, 0, 0, 0); const when = d.getTime() + at * 60000; if (when > now) list.push({ id: id++, title: ev.title, body, schedule: { at: new Date(when), allowWhileIdle: true } });
-    } else if (ev.repeat === 'daily') list.push({ id: id++, title: ev.title, body, schedule: { on: { hour: H, minute: Mi }, allowWhileIdle: true } });
-    else { const days = ev.repeat === 'weekdays' ? [1, 2, 3, 4, 5] : ev.days || [];
-      days.forEach(wd => list.push({ id: id++, title: ev.title, body, schedule: { on: { weekday: wd + 1, hour: H, minute: Mi }, allowWhileIdle: true } })); }
-  });
-  // 计划里设了提醒的项：按今天推算的时间每天提醒，每次打开应用会按新的时间重排
-  dayTimeline(t0).items.filter(x => x.base && x.remind >= 0).forEach(x => { const at = x.t - x.remind;
-    list.push({ id: id++, title: x.tt, body: x.td || '', schedule: { on: { hour: Math.floor(((at % 1440) + 1440) % 1440 / 60), minute: ((at % 60) + 60) % 60 }, allowWhileIdle: true } }); });
-  const ok = list.length ? await N.permission() : true; if (!ok) return;
-  if (list.length) await ln.schedule({ notifications: list.slice(0, 300).map(n => Object.assign(n, { smallIcon: 'ic_stat_fortis' })) }).catch(() => {});
-  S.agendaNids = list.map(n => n.id); Store.put(S);
+  modal = { kind: 'base', id, orig, edited: it.edited, row: { tt: it.tt, td: it.td, t: fmt(it.t), remind: it.remind < 0 && !it.muted && BASE_REMIND[id] && S.settings.reminders[BASE_REMIND[id][0]] !== false ? 0 : it.remind, scope: 'day' } }; drawModal();
 }
 
 /* ---------- 饮食打卡 ---------- */
@@ -253,8 +144,10 @@ function foodCard(s) {
   </section>`;
 }
 function openFoodCard(text) {
-  const r = estimateMeal(text); if (!r.items.length) { toast('没听出吃了什么'); return; }
-  modal = { kind: 'food', meal: r.meal, src: text, rows: r.items.map(foodRow) }; drawModal();
+  const r = estimateMeal(text);
+  if (!r.items.length && r.water) { addWater(r.water); const fi = $('#foodIn'); if (fi) fi.value = ''; render(); return; }
+  if (!r.items.length) { toast('没有识别到食物'); return; }
+  modal = { kind: 'food', meal: r.meal, src: text, water: r.water, rows: r.items.map(foodRow) }; drawModal();
 }
 function foodRow(it) { return { name: it.name, g: it.g, kcal: it.kcal, p: it.p, kpg: it.g ? it.kcal / it.g : null, ppg: it.g ? it.p / it.g : null, unknown: !!it.unknown }; }
 function foodCardHtml() {
@@ -271,6 +164,7 @@ function foodCardHtml() {
         <label>蛋白 g<input type="number" inputmode="decimal" data-fr="${k}" data-f="p" value="${r.p}"></label></div>
       ${M.rows.length > 1 || M.edit ? `<button class="btn ghost small" data-act="fRowDel" data-r="${k}">${M.edit ? '删除这一项' : '这条不要'}</button>` : ''}
     </div>`).join('')}
+    ${M.water ? `<p class="muted">另记饮水 ${M.water} ml。</p>` : ''}
     <p class="muted" id="fTot">合计 ${Math.round(tot[0])} 千卡，蛋白质 ${Math.round(tot[1] * 10) / 10} g。<span>改克数会按比例重算。数值是常见做法的估算，偏差 20% 左右很正常。</span></p>
     <button class="btn go block" data-act="fSave">${M.edit ? '保存' : '记下'}</button>
   </div></div>`;
@@ -420,27 +314,26 @@ document.addEventListener('click', e => {
     case 'agEdit': { const ev = S.agenda.find(x => x.id === el.dataset.id); if (ev) openAgendaCard([Object.assign({}, ev, { days: (ev.days || []).slice() })], 'edit', ev.id); break; }
     case 'agSave': {
       const rows = modal.rows.filter(r => r.title || r.time); if (!rows.length) { toast('至少写个事项'); break; }
-      if (rows.some(r => r.repeat === 'weekly' && !(r.days || []).length)) { toast('每周重复要选星期几'); break; }
+      if (rows.some(r => ['weekly', 'biweekly'].includes(r.repeat) && !(r.days || []).length)) { toast('每周重复要选星期几'); break; }
       if (modal.mode === 'edit') { const ev = S.agenda.find(x => x.id === modal.id); Object.assign(ev, rows[0], { remind: +rows[0].remind }); }
-      else rows.forEach(r => S.agenda.push({ id: uid(), title: r.title, date: r.date || today(), time: r.time || '', end: r.end || '', repeat: r.repeat, days: r.days || [], remind: +r.remind, note: r.note || '' }));
+      else rows.forEach(r => S.agenda.push({ id: uid(), title: r.title, date: r.date || today(), time: r.time || '', end: r.end || '', repeat: r.repeat, days: r.days || [], remind: +r.remind, note: r.note || '', ...(r.dateEnd ? { dateEnd: r.dateEnd } : {}), ...(r.kind ? { kind: r.kind } : {}) }));
       const n = rows.length; const d0 = rows[0].date; modal = null; drawModal(); save(); scheduleAgenda();
       const ai = $('#agIn'); if (ai) ai.value = '';
       if (V.tab === 'agenda' && d0) V.agDate = d0 === today() ? null : d0; render(); toast(n > 1 ? `加了 ${n} 项` : '已保存'); break; }
     case 'agDel': S.agenda = S.agenda.filter(x => x.id !== modal.id); modal = null; drawModal(); save(); scheduleAgenda(); render(); toast('已删除'); break;
-    case 'agSkip': { const ev = S.agenda.find(x => x.id === modal.id); (ev.skip = ev.skip || []).push(agDate()); modal = null; drawModal(); save(); render(); toast('这一次不做了'); break; }
+    case 'agSkip': { const ev = S.agenda.find(x => x.id === modal.id); (ev.skip = ev.skip || []).push(agDate()); modal = null; drawModal(); save(); scheduleAgenda(); render(); toast('已跳过这一次'); break; }
     case 'baseEdit': openBaseEdit(el.dataset.id); break;
     case 'bScope': modal.row.scope = el.dataset.v; drawModal(); break;
     case 'bSave': case 'bHide': {
       const M = modal; const r = M.row; const ch = {};
       if (a === 'bHide') ch.hidden = true;
-      else { if (r.tt !== M.orig.tt) ch.tt = r.tt; if (r.td !== M.orig.td) ch.td = r.td; if (r.t !== fmt(M.orig.t)) ch.t = r.t; if (+r.remind >= 0) ch.remind = +r.remind; }
-      if (M.id === 'train' && ch.t && r.scope === 'always') { S.settings.train = ch.t; delete ch.t; N.scheduleDaily(S.settings); }
+      else { if (r.tt !== M.orig.tt) ch.tt = r.tt; if (r.td !== M.orig.td) ch.td = r.td; if (r.t !== fmt(M.orig.t)) ch.t = r.t; if (+r.remind >= 0 || M.edited || BASE_REMIND[M.id]) ch.remind = +r.remind; }
+      if (M.id === 'train' && ch.t && r.scope === 'always') { S.settings.train = ch.t; delete ch.t; }
       if (r.scope === 'always') S.baseEdit[M.id] = Object.assign({}, S.baseEdit[M.id] || {}, ch);
       else { const l = logOf(agDate(), true); l.baseEdit = l.baseEdit || {}; l.baseEdit[M.id] = Object.assign({}, l.baseEdit[M.id] || {}, ch); }
-      if (a === 'bSave' && +r.remind < 0) { if (S.baseEdit[M.id]) delete S.baseEdit[M.id].remind; }
       modal = null; drawModal(); save(); scheduleAgenda(); render(); toast(a === 'bHide' ? '藏起来了，日程页最下面可以恢复' : '已保存'); break; }
     case 'bReset': { delete S.baseEdit[modal.id]; const l = S.logs[agDate()]; if (l && l.baseEdit) delete l.baseEdit[modal.id]; modal = null; drawModal(); save(); scheduleAgenda(); render(); break; }
-    case 'baseShow': { const e2 = S.baseEdit[el.dataset.id]; if (e2) { delete e2.hidden; if (!Object.keys(e2).length) delete S.baseEdit[el.dataset.id]; } save(); render(); break; }
+    case 'baseShow': { const e2 = S.baseEdit[el.dataset.id]; if (e2) { delete e2.hidden; if (!Object.keys(e2).length) delete S.baseEdit[el.dataset.id]; } save(); scheduleAgenda(); render(); break; }
     case 'editDay': V.tab = 'agenda'; V.agDate = viewDate() === today() ? null : viewDate(); render(); window.scrollTo(0, 0); break;
     // 饮食
     case 'foodRef': V.tab = 'plan'; V.planSub = 'food'; render(); window.scrollTo(0, 0); break;
@@ -455,6 +348,7 @@ document.addEventListener('click', e => {
       const M = modal; const l = logOf(viewDate(), true); l.food = l.food || [];
       const clean = r => ({ meal: M.meal, name: r.name || '未命名', g: r.g === '' || r.g == null ? null : Math.round(+r.g), kcal: Math.round(+r.kcal || 0), p: Math.round((+r.p || 0) * 10) / 10 });
       if (M.edit) Object.assign(l.food.find(x => x.id === M.edit), clean(M.rows[0])); else M.rows.forEach(r => l.food.push(Object.assign({ id: uid() }, clean(r))));
+      if (M.water) addWater(M.water);
       modal = null; drawModal(); save(); const fi = $('#foodIn'); if (fi) fi.value = ''; render(); toast(`今天 ${kcalOf(l)} 千卡，蛋白质 ${protOf(l)} g`); break; }
     // 喝水
     case 'waterMenu': modal = { kind: 'water' }; drawModal(); break;

@@ -22,21 +22,6 @@ const N = (() => {
     const ln = P('LocalNotifications'); if (!ln) return false;
     try { let p = await ln.checkPermissions(); if (p.display !== 'granted') p = await ln.requestPermissions(); return p.display === 'granted'; } catch (e) { return false; }
   }
-  const hm = m => { m = ((m % 1440) + 1440) % 1440; return { hour: Math.floor(m / 60), minute: m % 60 }; };
-  async function scheduleDaily(st) {
-    const ln = P('LocalNotifications'); if (!ln || !(await permission())) return;
-    const ids = [1, 2, 3, 4];
-    try { await ln.cancel({ notifications: ids.map(id => ({ id })) }); } catch (e) {}
-    const W = mins(st.wake), T = mins(st.train), Sl = mins(st.sleep), r = st.reminders || {};
-    const list = [];
-    if (r.morning !== false) list.push({ id: 1, title: '早晨激活 10 分钟', body: '颈部活动度、猫牛式、髋屈肌拉伸、臀桥。打开 Fortis 跟着做。', at: W + 5 });
-    if (r.train !== false) list.push({ id: 2, title: '到训练时间了', body: '打开 Fortis 看今天练什么。今天有事的话顺延就好。', at: T });
-    if (r.stretch !== false) list.push({ id: 3, title: '睡前拉伸', body: '10 分钟跟练，再填一下今天的打卡。', at: Sl - 30 });
-    if (r.bed !== false) list.push({ id: 4, title: '该上床了', body: '睡满 8 小时，明天练得动。睡前在 Fortis 点“去睡了”。', at: Sl });
-    if (!list.length) return;
-    await ln.schedule({ notifications: list.map(n => ({ id: n.id, title: n.title, body: n.body, smallIcon: 'ic_stat_fortis',
-      schedule: { on: hm(n.at), allowWhileIdle: true } })) }).catch(() => {});
-  }
   async function notifyAt(id, when, title, body) {
     const ln = P('LocalNotifications'); if (!ln || !(await permission())) return;
     await ln.schedule({ notifications: [{ id, title, body, smallIcon: 'ic_stat_fortis', schedule: { at: new Date(when), allowWhileIdle: true } }] }).catch(() => {});
@@ -93,5 +78,5 @@ const N = (() => {
   function onBack(fn) { const a = P('App'); if (a) a.addListener('backButton', fn); }
   function exitApp() { const a = P('App'); if (a) a.exitApp(); }
 
-  return { P, isNative, restore, persist, scrubLegacy, scheduleDaily, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
+  return { P, isNative, restore, persist, scrubLegacy, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
 })();

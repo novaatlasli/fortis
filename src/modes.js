@@ -407,6 +407,6 @@ document.addEventListener('click', e => {
     case 'syncNow': syncTap(); break;
     case 'updateCheck': toast('正在检查更新…'); N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，重新打开应用生效`)).then(() => {}); break;
     case 'resetBundle': N.resetBundle().then(() => toast('已退回安装包自带的版本，重新打开应用生效')); break;
-    case 'remind': { const r = S.settings.reminders; r[el.dataset.k] = !r[el.dataset.k]; save(); N.scheduleDaily(S.settings); render(); break; }
+    case 'remind': { const r = S.settings.reminders; r[el.dataset.k] = !r[el.dataset.k]; save(); scheduleAgenda(); render(); break; }
   }
 });

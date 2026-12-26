@@ -18,6 +18,8 @@ html=f'''<!DOCTYPE html>
 {(src/'app.js').read_text()}
 {(src/'modes.js').read_text()}
 {(src/'food.js').read_text()}
+{(src/'parse.js').read_text()}
+{(src/'remind.js').read_text()}
 {(src/'secretary.js').read_text()}
 {(src/'base.js').read_text()}
 boot();</script></body></html>'''

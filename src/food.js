@@ -177,12 +177,18 @@ function mealOf(text, now) {
   const h = (now || new Date()).getHours(); return h < 10 ? 'b' : h < 15 ? 'l' : h < 21 ? 'd' : 's';
 }
 const MEAL_NAME = { b: '早餐', l: '午餐', d: '晚餐', s: '加餐' };
+/* “两杯水”“500毫升温水”→ 毫升数；水煮鱼、水果不算 */
+function waterMl(seg) {
+  if (!/(白开|温|热|冰|凉|矿泉|纯净|饮用|苏打|自来|白)?水(了)?$/.test(seg) || /(糖|汽|药|柠檬|蜂蜜|椰子|薄荷|豆|酒|口|胶|果)水/.test(seg)) return 0;
+  const m = seg.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十半]+)\s*(毫升|ml|升|l|大杯|小杯|杯|瓶|壶|碗|口)/i); if (!m) return 250;
+  const n = m[1] === '半' ? 0.5 : cnNum(m[1]) || 1; return Math.round(n * { 毫升: 1, ml: 1, 升: 1000, l: 1000, 大杯: 400, 小杯: 150, 杯: 250, 瓶: 500, 壶: 1000, 碗: 300, 口: 30 }[m[2].toLowerCase()]);
+}
 function estimateMeal(text) {
   const meal = mealOf(text);
   const body = text.replace(/(今天|刚才|刚刚)?(早上|中午|晚上|下午|早餐|午餐|晚餐|早饭|午饭|晚饭|加餐|夜宵|宵夜)?(我)?(吃了|喝了|吃|喝|来了)/g, ' ');
   const segs = body.split(/[，,。；;、\s]|和|跟|加上|还有|配|外加|再加|以及|加(?!餐)/).map(s => s.trim()).filter(s => s && !/^(了|的|个|吃|喝)$/.test(s));
-  const items = [];
-  segs.forEach(seg => { const it = estimateOne(seg); if (!it) return; items.push(it);
+  const items = []; let water = 0;
+  segs.forEach(seg => { const w = waterMl(seg); if (w) { water += w; return; } const it = estimateOne(seg); if (!it) return; items.push(it);
     if (/盖(浇)?饭|拌饭|配饭/.test(seg) && !/米饭|盖饭|炒饭/.test(it.food || '') && !it.unknown && !/饭/.test(it.name)) items.push(estimateOne('米饭1碗')); });
-  return { meal, items };
+  return { meal, items, water };
 }

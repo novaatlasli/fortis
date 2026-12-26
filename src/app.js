@@ -725,7 +725,7 @@ document.addEventListener('click', e => {
     case 'preview': S.previewBand = el.dataset.b || null; save(); render(); break;
     case 'export': exportData(); break;
     case 'copyExport': try { navigator.clipboard.writeText(modal.txt).then(() => toast('已复制'), () => toast('复制失败，请长按文字手动复制')); } catch (err) { toast('复制失败，请长按文字手动复制'); } break;
-    case 'doImport': { const mem = modal.data.memory; delete modal.data.memory; delete modal.data.lastSync; const t = S.settings.syncToken; S = migrate(modal.data); S.settings.syncToken = t; save(); if (mem && DB.ok) Mem.merge(mem).catch(err => toast('记忆没有导入：' + err.message)); modal = null; drawModal(); render(); N.scheduleDaily(S.settings); scheduleAgenda(); toast('已导入'); break; }
+    case 'doImport': { const mem = modal.data.memory; delete modal.data.memory; delete modal.data.lastSync; const t = S.settings.syncToken; S = migrate(modal.data); S.settings.syncToken = t; save(); if (mem && DB.ok) Mem.merge(mem).catch(err => toast('记忆没有导入：' + err.message)); modal = null; drawModal(); render(); scheduleAgenda(); toast('已导入'); break; }
   }
 });
 document.addEventListener('change', e => {
@@ -735,7 +735,7 @@ document.addEventListener('change', e => {
   else if (el.dataset.bindt) { const d = +el.dataset.day; const t = S.tests[d] || (S.tests[d] = {}); t[el.dataset.bindt] = el.dataset.bindt === 'neckTurn' ? el.value : (el.value === '' ? null : +el.value); save(); }
   else if (el.dataset.binds) {
     if (el.dataset.binds === 'syncToken') { if (/^•+$/.test(el.value)) return; const t = el.value.trim(); S.settings.syncToken = t; Secret.set('syncToken', t).then(ok => { save(); toast(!t ? '令牌已清除' : ok || !N.isNative ? '令牌已保存' : '令牌没能存进手机，重启后要再填一次'); render(); }); return; }
-    if (el.value) { S.settings[el.dataset.binds] = el.value; save(); render(); toast('已保存'); N.scheduleDaily(S.settings); } }
+    if (el.value) { S.settings[el.dataset.binds] = el.value; save(); render(); toast('已保存'); scheduleAgenda(); } }
   else if (el.id === 'importFile' && el.files[0]) importData(el.files[0]);
 });
 async function exportData() {
@@ -770,9 +770,9 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !modal && !V.mode) render(); });
   if (N.isNative) {
     const r = await N.bootOk(); if (r && r.rolledBack) toast('上次的更新没能正常启动，已退回之前的版本');
-    N.scheduleDaily(S.settings); scheduleWidget(); setTimeout(scheduleAgenda, 1500);
+    scheduleWidget(); setTimeout(scheduleAgenda, 1500);
     setTimeout(() => N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，下次打开生效`)), 4000);
-    N.onResume(() => { if (!modal) render(); scheduleWidget(); if (S.agendaDay !== today()) { S.agendaDay = today(); scheduleAgenda(); } });
+    N.onResume(() => { if (!modal) render(); scheduleWidget(); if (remindStale()) scheduleAgenda(); });
     N.onPause(async () => { await Store.flush(); await DB.dailyBackup(); if (S.settings.syncToken && !Sync.blocked) Sync.now(S).then(syncDone); });
     if (Store.mode !== 'db') toast('数据库没有打开，记录会先临时保存。详情见 设置 → 诊断'); else if (DB.info.recovered) toast(DB.info.recovered === '空库' ? '数据库损坏且没有备份，已重建' : `数据库损坏，已从备份 ${DB.info.recovered} 恢复`);
     Mem.daily().then(() => DB.dailyBackup()).catch(() => {});
