@@ -6,8 +6,7 @@ const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64e6
 const sh = c => adb('shell', c), sleep = ms => new Promise(r => setTimeout(r, ms));
 const soft = f => { try { return f(); } catch (e) { return ''; } };
 const exits = () => console.log('退出原因：', soft(() => sh(`dumpsys activity exit-info ${PKG} | grep -E 'timestamp|reason|description|importance|status' | head -24`)), '\n系统记录：', soft(() => sh(`logcat -d -b events | grep -E 'am_kill|am_proc_died|am_proc_start|am_anr|am_crash|am_wtf|package_(added|replaced)' | grep -iE 'fortis|webview|trichrome' | tail -20`)), soft(() => sh(`logcat -d | grep -iE 'force stopping|Killing.*(fortis|webview)|lowmemorykiller|ndk_translation|Fatal signal|has died' | tail -15`)));
-// 模拟器刚开机时谷歌服务会自我更新，连带关掉正在用它字体的浏览器组件和应用；停用后也更接近没有谷歌服务的手机
-for (const g of ['com.google.android.gms', 'com.google.android.googlequicksearchbox']) soft(() => sh(`pm disable-user --user 0 ${g}`));
+// 谷歌自带镜像刚开机时谷歌服务会自我更新，偶尔连带关掉本应用（退出原因 DEPENDENCY DIED）；遇到就重跑
 let fails = 0; const ok = (c, name, extra) => { console.log(`${c ? '通过' : '失败'}  ${name}${c || extra === undefined ? '' : '  ' + JSON.stringify(extra)}`); if (!c) fails++; };
 let ws = null, seq = 0; const wait = new Map();
 async function attach() {
