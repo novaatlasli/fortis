@@ -28,13 +28,16 @@ const PER_AM = /凌晨|早上|早晨|清早|上午/, PER_PM = /下午|傍晚|晚
 function parseAgenda(text, ref, def, now) {
   ref = ref || today(); const ctx = { date: null, def: def || ref, ref, now: now == null ? nowMins() : now };
   const parts = normSay(text).replace(/[，。；！？、]?\s*(那个|嗯+|呃+|就是说)[，、]?/g, '，').split(/[，。；;！!？?\n]|然后|接着|之后再/).map(x => x.trim()).filter(Boolean);
-  const out = []; let lead = null, fix = false;
+  const out = []; let lead = null, lv = null, fix = false;
   for (const c of parts) {
     if (/^(不对|不是|错了|说错了|更正|改一下)$/.test(c)) { fix = true; continue; }
     const fixed = fix || /^(不对|不是|说错了)/.test(c); fix = false;
     const r = parseClause(c.replace(/^(不对|不是|说错了)/, '').replace(fixed ? /^是/ : /^$/, ''), ctx); if (!r) continue;
     const last = out[out.length - 1];
-    if (r.onlyRemind != null) { if (last) { last.remind = r.onlyRemind; last.rset = true; } else lead = r.onlyRemind; continue; }
+    if ('onlyRemind' in r) { // 只说了怎么提醒，归到前一件事；还没说事情就留给第一件
+      if (last) { if (r.onlyRemind != null) { last.remind = r.onlyRemind; last.rset = true; } if (r.level != null) last.level = r.level; } else { if (r.onlyRemind != null) lead = r.onlyRemind; if (r.level != null) lv = r.level; }
+      continue;
+    }
     if (fixed && last) { if (r.time) last.time = r.time; if (r.said) last.date = r.date; if (r.title) last.title = r.title; continue; }
     if (last && !r.time && !r.said && r.repeat === 'once') {
       const bare = out.filter(x => !x.title); // 前面只说了时间、还没说事情的
@@ -46,6 +49,7 @@ function parseAgenda(text, ref, def, now) {
     out.push(r);
   }
   if (lead != null && out[0]) out[0].remind = lead;
+  if (lv != null && out[0]) out[0].level = lv;
   for (const r of out.slice()) if (r.also) { out.splice(out.indexOf(r) + 1, 0, ...r.also.map(d => Object.assign({}, r, { date: d }))); }
   out.forEach(r => { delete r.said; delete r.rset; delete r.also; });
   return out;
@@ -58,6 +62,8 @@ function parseClause(c, ctx) {
   const NO_HAO = '(?!线|楼|电池|教学|门|馆|厅|院|店|口|机|窗|宿舍|桌|车)';
   const TM = `${NUM}(?:[:：]\\d{2}|点(?:钟|整)?(?:半|一刻|三刻|(?:${NUM})分?)?)`; let remindAt = null; // “两点半开会，两点提醒我”
   if ((m = rest.match(new RegExp(`${TM}.*?[^提前\\d${CN_D}](${TM})(?:再)?提醒(?:我|一下)*$`)))) { remindAt = m[1]; rest = rest.slice(0, m.index + m[0].lastIndexOf(m[1])); }
+  // “强提醒”“静默提醒”是提醒方式，先取走
+  if ((m = cut(/(?:请|要|用|给|设个|设一个|设成|设为|改成|开个?)?(强|普通|静默|静音)提醒(我)?/))) { r.level = { 强: 2, 普通: 1 }[m[1]] || 0; if (m[2]) setR(0); }
   // 提醒放在最前面，免得“提前两天”被当成日期
   if ((m = cut(/(不用|不要|别)提醒(我)?/))) setR(-1);
   else if ((m = cut(new RegExp(`(?:到时候)?提前(${DUR})(?:再)?(?:提醒|通知|叫)?(?:我|一下)*`)))) setR(durMin(m[1]));
@@ -122,7 +128,7 @@ function parseClause(c, ctx) {
   const FIX = { 会: '开会', 课: '上课', 饭: '吃饭', 球: '打球', 干什么: '', 做什么: '', 干嘛: '', 什么: '' };
   if (FIX[t] != null) t = FIX[t];
   r.title = t;
-  if (!r.title && !r.time && !r.said && r.repeat === 'once') return r.rset ? { onlyRemind: r.remind } : null;
+  if (!r.title && !r.time && !r.said && r.repeat === 'once') return r.rset || r.level != null ? { onlyRemind: r.rset ? r.remind : null, level: r.level } : null;
   if (!r.time && !r.said && !ctx.date && r.repeat === 'once' && r.rset && r.remind === 0) { r.time = fmt(Math.min(1410, Math.ceil((ctx.now + 30) / 30) * 30)); r.note = '未说时间，暂定'; } // “提醒我买药”：给一个能响的时间，确认时可改
   if (r.said) ctx.date = r.date; else r.date = ctx.date || ctx.def;
   if (shift) r.date = addDays(r.date, 1); // “今晚12点”“今晚1点”是第二天凌晨

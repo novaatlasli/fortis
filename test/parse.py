@@ -89,6 +89,8 @@ with sync_playwright() as p:
     r = B({'evening': {'hidden': True}}); ok('22:30睡前拉伸' not in r, '隐藏的计划项不响', r)
     r = B({'train': {'remind': 0}}); ok(len([x for x in r if x.startswith('16:30')]) == 2, '同一时刻不重复响', r)
     ok(g.evaluate("() => { S.agenda = []; S.baseEdit = {}; const w = S.settings.sleep; S.settings.sleep = '00:30'; const n = new Date(2026,11,27,0,5).getTime(); const r = buildReminders(n, 1).some(x => x.type === 'bed' && x.at === new Date(2026,11,27,0,30).getTime()); S.settings.sleep = w; return r }"), '零点后睡觉提醒还在')
+    for t, w in {'10分钟后喝药，强提醒': '喝药|0|2', '明天9点强提醒我吃药': '吃药|0|2', '明天早上八点赶飞机，用强提醒': '赶飞机|10|2', '周三交房租，静默提醒': '交房租|10|0'}.items():
+        ok(g.evaluate("t => parseAgenda(t).map(x => [x.title, x.remind, x.level].join('|')).join()", t) == w, '提醒方式：' + t)
     ok(g.evaluate("classifyLocal('明天下午3点去医院看膝盖疼').map(x => x.kind).join()") == 'event', '看医生记成日程')
     ok(g.evaluate("() => { const r = {date:'2027-01-03',dateEnd:'2027-01-05'}; evSet(r,'date','2027-01-10'); return r.dateEnd }") == '2027-01-12', '多天日程改开始日，结束日跟着移')
     r = B({'bed': {'remind': -1}}); ok(not any('床' in x for x in r), '单独关掉某一项', r)

@@ -109,6 +109,7 @@ async function voiceSave() {
   });
   if (DB.ok) Mem.say('user', M.text, 'voice', { offline: true, saved: rows.map(x => x.kind) }).catch(() => {}); // 原话留底，联网后供 Eva 复查
   modal = null; drawModal(); save(); if (day) { scheduleAgenda(); if (V.tab === 'agenda') V.agDate = day === today() ? null : day; } render(); toast(`已保存 ${rows.length} 项`);
+  if (rows.some(x => x.kind === 'event' && +x.r.level === 2)) fullScreenAsk();
 }
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if (!el) return; const M = modal, k = +el.dataset.r;

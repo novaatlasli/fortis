@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- FORTIS_BUNDLE 0.4.1 -->
 <html lang="zh-CN"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-R+w7gipwEbBtkdDNxJHfjxC12bzz3OxdnLp9CHWC97o='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-xLKWuV95K+OqSzsLX3Z3v3y/YFG3NNAmtRICl5OKYd4='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4ea8ee">
 <title>Fortis</title>
@@ -2717,13 +2717,16 @@ const PER_AM = /凌晨|早上|早晨|清早|上午/, PER_PM = /下午|傍晚|晚
 function parseAgenda(text, ref, def, now) {
   ref = ref || today(); const ctx = { date: null, def: def || ref, ref, now: now == null ? nowMins() : now };
   const parts = normSay(text).replace(/[，。；！？、]?\s*(那个|嗯+|呃+|就是说)[，、]?/g, '，').split(/[，。；;！!？?\n]|然后|接着|之后再/).map(x => x.trim()).filter(Boolean);
-  const out = []; let lead = null, fix = false;
+  const out = []; let lead = null, lv = null, fix = false;
   for (const c of parts) {
     if (/^(不对|不是|错了|说错了|更正|改一下)$/.test(c)) { fix = true; continue; }
     const fixed = fix || /^(不对|不是|说错了)/.test(c); fix = false;
     const r = parseClause(c.replace(/^(不对|不是|说错了)/, '').replace(fixed ? /^是/ : /^$/, ''), ctx); if (!r) continue;
     const last = out[out.length - 1];
-    if (r.onlyRemind != null) { if (last) { last.remind = r.onlyRemind; last.rset = true; } else lead = r.onlyRemind; continue; }
+    if ('onlyRemind' in r) { // 只说了怎么提醒，归到前一件事；还没说事情就留给第一件
+      if (last) { if (r.onlyRemind != null) { last.remind = r.onlyRemind; last.rset = true; } if (r.level != null) last.level = r.level; } else { if (r.onlyRemind != null) lead = r.onlyRemind; if (r.level != null) lv = r.level; }
+      continue;
+    }
     if (fixed && last) { if (r.time) last.time = r.time; if (r.said) last.date = r.date; if (r.title) last.title = r.title; continue; }
     if (last && !r.time && !r.said && r.repeat === 'once') {
       const bare = out.filter(x => !x.title); // 前面只说了时间、还没说事情的
@@ -2735,6 +2738,7 @@ function parseAgenda(text, ref, def, now) {
     out.push(r);
   }
   if (lead != null && out[0]) out[0].remind = lead;
+  if (lv != null && out[0]) out[0].level = lv;
   for (const r of out.slice()) if (r.also) { out.splice(out.indexOf(r) + 1, 0, ...r.also.map(d => Object.assign({}, r, { date: d }))); }
   out.forEach(r => { delete r.said; delete r.rset; delete r.also; });
   return out;
@@ -2747,6 +2751,8 @@ function parseClause(c, ctx) {
   const NO_HAO = '(?!线|楼|电池|教学|门|馆|厅|院|店|口|机|窗|宿舍|桌|车)';
   const TM = `${NUM}(?:[:：]\\d{2}|点(?:钟|整)?(?:半|一刻|三刻|(?:${NUM})分?)?)`; let remindAt = null; // “两点半开会，两点提醒我”
   if ((m = rest.match(new RegExp(`${TM}.*?[^提前\\d${CN_D}](${TM})(?:再)?提醒(?:我|一下)*$`)))) { remindAt = m[1]; rest = rest.slice(0, m.index + m[0].lastIndexOf(m[1])); }
+  // “强提醒”“静默提醒”是提醒方式，先取走
+  if ((m = cut(/(?:请|要|用|给|设个|设一个|设成|设为|改成|开个?)?(强|普通|静默|静音)提醒(我)?/))) { r.level = { 强: 2, 普通: 1 }[m[1]] || 0; if (m[2]) setR(0); }
   // 提醒放在最前面，免得“提前两天”被当成日期
   if ((m = cut(/(不用|不要|别)提醒(我)?/))) setR(-1);
   else if ((m = cut(new RegExp(`(?:到时候)?提前(${DUR})(?:再)?(?:提醒|通知|叫)?(?:我|一下)*`)))) setR(durMin(m[1]));
@@ -2811,7 +2817,7 @@ function parseClause(c, ctx) {
   const FIX = { 会: '开会', 课: '上课', 饭: '吃饭', 球: '打球', 干什么: '', 做什么: '', 干嘛: '', 什么: '' };
   if (FIX[t] != null) t = FIX[t];
   r.title = t;
-  if (!r.title && !r.time && !r.said && r.repeat === 'once') return r.rset ? { onlyRemind: r.remind } : null;
+  if (!r.title && !r.time && !r.said && r.repeat === 'once') return r.rset || r.level != null ? { onlyRemind: r.rset ? r.remind : null, level: r.level } : null;
   if (!r.time && !r.said && !ctx.date && r.repeat === 'once' && r.rset && r.remind === 0) { r.time = fmt(Math.min(1410, Math.ceil((ctx.now + 30) / 30) * 30)); r.note = '未说时间，暂定'; } // “提醒我买药”：给一个能响的时间，确认时可改
   if (r.said) ctx.date = r.date; else r.date = ctx.date || ctx.def;
   if (shift) r.date = addDays(r.date, 1); // “今晚12点”“今晚1点”是第二天凌晨
@@ -3142,6 +3148,7 @@ async function voiceSave() {
   });
   if (DB.ok) Mem.say('user', M.text, 'voice', { offline: true, saved: rows.map(x => x.kind) }).catch(() => {}); // 原话留底，联网后供 Eva 复查
   modal = null; drawModal(); save(); if (day) { scheduleAgenda(); if (V.tab === 'agenda') V.agDate = day === today() ? null : day; } render(); toast(`已保存 ${rows.length} 项`);
+  if (rows.some(x => x.kind === 'event' && +x.r.level === 2)) fullScreenAsk();
 }
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if (!el) return; const M = modal, k = +el.dataset.r;
@@ -3535,7 +3542,7 @@ document.addEventListener('click', e => {
       else rows.forEach(r => S.agenda.push(evOf(r)));
       const n = rows.length; const d0 = rows[0].date; modal = null; drawModal(); save(); scheduleAgenda();
       const ai = $('#agIn'); if (ai) ai.value = '';
-      if (V.tab === 'agenda' && d0) V.agDate = d0 === today() ? null : d0; render(); toast(n > 1 ? `加了 ${n} 项` : '已保存'); break; }
+      if (V.tab === 'agenda' && d0) V.agDate = d0 === today() ? null : d0; render(); toast(n > 1 ? `已添加 ${n} 项` : '已保存'); if (rows.some(r => +r.level === 2)) fullScreenAsk(); break; }
     case 'agDel': S.agenda = S.agenda.filter(x => x.id !== modal.id); modal = null; drawModal(); save(); scheduleAgenda(); render(); toast('已删除'); break;
     case 'agSkip': { const ev = S.agenda.find(x => x.id === modal.id); (ev.skip = ev.skip || []).push(agDate()); modal = null; drawModal(); save(); scheduleAgenda(); render(); toast('已跳过这一次'); break; }
     case 'baseEdit': openBaseEdit(el.dataset.id); break;
