@@ -34,11 +34,13 @@ const tapUi = async (re, long) => { for (let i = 0; i < 12; i++) { const p = fin
 adb('wait-for-device'); soft(() => adb('root')); await sleep(3000); adb('wait-for-device'); adb('install', '-g', 'new.apk'); await start();
 
 const put = (id, t, level, ms) => js(`N.P('Reminders').put({ id: ${id}, at: Date.now() + ${ms}, title: '${t}', body: '正文', level: ${level}, type: 'event' }).then(() => 1)`);
-for (const [t, old] of [['A', 1], ['G', 1], ['S', 1], ['A', 3], ['G', 3], ['S', 3], ['A', 0]]) {
-  for (let i = 0; i < old; i++) await put(951 + i, '普通' + i, 1, 500); await sleep(6000);
+for (const [t, old] of [['A', 0], ['A', 2], ['G', 2], ['S', 2], ['NG', 2], ['NS', 2]]) {
+  for (let i = 0; i < old; i++) await put(951 + i, t.replace(/[GSA]/, '') + '普通' + i, 1, 500); await sleep(6000);
   sh('input keyevent KEYCODE_SLEEP'); await sleep(2000); await put(950, t + '强', 2, 9000); await sleep(17000);
   const up = /AlarmActivity/.test(soft(() => sh('dumpsys activity activities | grep topResumed')));
   const rec = soft(() => sh('dumpsys notification --noredact')).split('NotificationRecord(').filter(x => /id=950/.test(x.slice(0, 200)))[0] || '';
+  const dn = soft(() => sh('dumpsys notification')), au = soft(() => sh('dumpsys audio')); const snd = (dn.match(/mSoundNotificationKey=\S+/) || ['无声'])[0], vib = (dn.match(/mVibrateNotificationKey=\S+/) || ['无振'])[0], pl = (au.match(/usage=USAGE_ALARM[^\n]*/g) || []).slice(0, 3);
+  console.log(`## ${snd} ${vib}`, JSON.stringify(pl).slice(0, 300), (au.match(/AudioPlaybackConfiguration[^\n]*USAGE_ALARM[^\n]*/g) || []).length);
   console.log(`#### ${t} 已有${old}条 全屏=${up}`, soft(() => sh('dumpsys power | grep mWakefulness=')), (rec.match(/flags=\S+/) || [''])[0], (rec.match(/groupKey=[^\n]*/) || [''])[0], (rec.match(/overrideGroupKey[^\n]*/i) || [''])[0]);
   for (let i = 950; i < 955; i++) await js(`N.P('Reminders').cancel({ id: ${i} }).then(() => 1)`); sh('input keyevent KEYCODE_WAKEUP'); soft(() => sh('wm dismiss-keyguard')); await sleep(2500);
 }
