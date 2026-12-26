@@ -34,7 +34,7 @@ button { cursor: pointer; }
 .icon-btn { border: 0; background: rgba(255, 255, 255, .22); color: var(--head); width: 38px; height: 38px; border-radius: 50%;
   display: grid; place-items: center; }
 .icon-btn svg { width: 20px; height: 20px; }
-.hello { text-wrap: balance; font-size: 25px; font-weight: 800; letter-spacing: .5px; line-height: 1.3; margin: 14px 0 4px; max-width: 22em; }
+.hello { text-wrap: balance; font-size: 25px; font-weight: 800; letter-spacing: .5px; line-height: 1.3; margin: 14px 0 12px; max-width: 22em; }
 .dayline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
 .daynum { font-size: 52px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
 .daynum small { font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--head2); margin-left: 4px; }

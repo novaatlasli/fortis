@@ -66,7 +66,8 @@ stop(); sh(`rm -f ${DB} ${DB}-wal ${DB}-shm`); await start(); ok(/^fortis-/.test
 // 通知
 await js("(V.tab = 'plan', V.planSub = 'set', render(), 1)"); await sleep(1500); await js("(document.querySelector('[data-act=notifyTest]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('diag');
 const n0 = Date.now(); await js("(document.querySelector('[data-act=notifyTest]').click(), 1)"); sh('input keyevent KEYCODE_HOME'); let got = 0;
-for (let i = 0; i < 60 && !got; i++) { await sleep(2000); if (soft(() => sh('dumpsys notification --noredact')).includes('Fortis 测试通知')) got = Date.now() - n0; } ok(got > 0 && got < 75000, `通知准时到达（${Math.round(got / 1000)} 秒）`, got); soft(() => sh('cmd statusbar expand-notifications')); await sleep(1500); shot('notify'); soft(() => sh('cmd statusbar collapse')); await start();
+for (let i = 0; i < 60 && !got; i++) { await sleep(2000); if (soft(() => sh('dumpsys notification --noredact')).includes('Fortis 测试通知')) got = Date.now() - n0; } if (!got) console.log('没到：', soft(() => sh(`dumpsys alarm | grep -A4 ${PKG} | head -60`)), soft(() => sh(`dumpsys activity broadcasts | grep -iE 'fortis|pending|cold' | head -30`)));
+ok(got > 0 && got < 75000, `通知准时到达（${Math.round(got / 1000)} 秒）`, got); soft(() => sh('cmd statusbar expand-notifications')); await sleep(1500); shot('notify'); soft(() => sh('cmd statusbar collapse')); await start();
 
 // 提醒：强提醒、换时区、记录
 const nots = () => soft(() => sh('dumpsys notification --noredact')), until = async (f, n) => { for (let i = 0; i < n; i++) { if (await f()) return true; await sleep(1000); } return false; };

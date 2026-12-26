@@ -254,9 +254,9 @@ const SPECIAL = [
 
 const BANDS = [
   { id: 'lingchen', name: '凌晨', from: 0, to: 270, sky: ['#0b1026', '#1a2150', '#2b2f6a'], sun: '#cdd6ff', dark: true, moon: true,
-    hello: '这么晚还醒着？明天的训练需要你睡够。' },
+    hello: '已过零点，早点休息。' },
   { id: 'qingchen', name: '清晨', from: 270, to: 390, sky: ['#2c3a79', '#8c78c6', '#f2b3b6'], sun: '#ffd6a5', dark: true,
-    hello: '天快亮了，再睡一会儿也没关系。' },
+    hello: '天快亮了，还可以再睡一会儿。' },
   { id: 'zaoshang', name: '早上', from: 390, to: 540, sky: ['#9fd6f4', '#ffd9b0', '#ffc59a'], sun: '#ff9f43', dark: false,
     hello: '早上好，先喝一杯水，再做早晨激活。' },
   { id: 'shangwu', name: '上午', from: 540, to: 690, sky: ['#4ea8ee', '#8fcdf8', '#dff3ff'], sun: '#ffcf33', dark: false,
@@ -268,9 +268,9 @@ const BANDS = [
   { id: 'xiyang', name: '夕阳', from: 990, to: 1080, sky: ['#f7a64f', '#ef6d5a', '#7d5aa6'], sun: '#ff8b3d', dark: true,
     hello: '太阳快落山了，正是练的时候。' },
   { id: 'bangwan', name: '傍晚', from: 1080, to: 1170, sky: ['#4f4696', '#9a5d9d', '#ee8a72'], sun: '#ffb48a', dark: true,
-    hello: '练完了吗？晚饭主食别省。' },
+    hello: '傍晚好，晚饭主食要吃够。' },
   { id: 'yewan', name: '夜晚', from: 1170, to: 1350, sky: ['#0f1a3b', '#1e2e66', '#38488a'], sun: '#e6ebff', dark: true, moon: true,
     hello: '晚上好，慢慢收心，准备睡前拉伸。' },
   { id: 'shenye', name: '深夜', from: 1350, to: 1440, sky: ['#070b1c', '#111a3a', '#1b2450'], sun: '#dfe5ff', dark: true, moon: true,
-    hello: '该睡了，肌肉是在睡觉时长的。' },
+    hello: '该睡了，肌肉在睡眠中恢复。' },
 ];

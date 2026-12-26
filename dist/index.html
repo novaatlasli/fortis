@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- FORTIS_BUNDLE 0.4.1 -->
 <html lang="zh-CN"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-sJLkq/KoUFSqZgsQUZHpwSdOsjZetbPeUnXAQWLwfvo='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-R+w7gipwEbBtkdDNxJHfjxC12bzz3OxdnLp9CHWC97o='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4ea8ee">
 <title>Fortis</title>
@@ -42,7 +42,7 @@ button { cursor: pointer; }
 .icon-btn { border: 0; background: rgba(255, 255, 255, .22); color: var(--head); width: 38px; height: 38px; border-radius: 50%;
   display: grid; place-items: center; }
 .icon-btn svg { width: 20px; height: 20px; }
-.hello { text-wrap: balance; font-size: 25px; font-weight: 800; letter-spacing: .5px; line-height: 1.3; margin: 14px 0 4px; max-width: 22em; }
+.hello { text-wrap: balance; font-size: 25px; font-weight: 800; letter-spacing: .5px; line-height: 1.3; margin: 14px 0 12px; max-width: 22em; }
 .dayline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
 .daynum { font-size: 52px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
 .daynum small { font-size: 17px; font-weight: 600; letter-spacing: 0; color: var(--head2); margin-left: 4px; }
@@ -633,9 +633,9 @@ const SPECIAL = [
 
 const BANDS = [
   { id: 'lingchen', name: '凌晨', from: 0, to: 270, sky: ['#0b1026', '#1a2150', '#2b2f6a'], sun: '#cdd6ff', dark: true, moon: true,
-    hello: '这么晚还醒着？明天的训练需要你睡够。' },
+    hello: '已过零点，早点休息。' },
   { id: 'qingchen', name: '清晨', from: 270, to: 390, sky: ['#2c3a79', '#8c78c6', '#f2b3b6'], sun: '#ffd6a5', dark: true,
-    hello: '天快亮了，再睡一会儿也没关系。' },
+    hello: '天快亮了，还可以再睡一会儿。' },
   { id: 'zaoshang', name: '早上', from: 390, to: 540, sky: ['#9fd6f4', '#ffd9b0', '#ffc59a'], sun: '#ff9f43', dark: false,
     hello: '早上好，先喝一杯水，再做早晨激活。' },
   { id: 'shangwu', name: '上午', from: 540, to: 690, sky: ['#4ea8ee', '#8fcdf8', '#dff3ff'], sun: '#ffcf33', dark: false,
@@ -647,11 +647,11 @@ const BANDS = [
   { id: 'xiyang', name: '夕阳', from: 990, to: 1080, sky: ['#f7a64f', '#ef6d5a', '#7d5aa6'], sun: '#ff8b3d', dark: true,
     hello: '太阳快落山了，正是练的时候。' },
   { id: 'bangwan', name: '傍晚', from: 1080, to: 1170, sky: ['#4f4696', '#9a5d9d', '#ee8a72'], sun: '#ffb48a', dark: true,
-    hello: '练完了吗？晚饭主食别省。' },
+    hello: '傍晚好，晚饭主食要吃够。' },
   { id: 'yewan', name: '夜晚', from: 1170, to: 1350, sky: ['#0f1a3b', '#1e2e66', '#38488a'], sun: '#e6ebff', dark: true, moon: true,
     hello: '晚上好，慢慢收心，准备睡前拉伸。' },
   { id: 'shenye', name: '深夜', from: 1350, to: 1440, sky: ['#070b1c', '#111a3a', '#1b2450'], sun: '#dfe5ff', dark: true, moon: true,
-    hello: '该睡了，肌肉是在睡觉时长的。' },
+    hello: '该睡了，肌肉在睡眠中恢复。' },
 ];
 
 // 动作详情：要点、步骤、发力感觉、常见错误、注意事项、退阶与进阶

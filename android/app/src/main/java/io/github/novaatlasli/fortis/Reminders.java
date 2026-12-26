@@ -158,8 +158,8 @@ final class Reminders {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi); else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi);
     }
     private static NotificationManager manager(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
-    private static PendingIntent fire(Context c, int id) { return PendingIntent.getBroadcast(c, id, new Intent(c, ReminderReceiver.class).setAction(FIRE).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
-    private static PendingIntent action(Context c, String a, int id, String title, String body) { return PendingIntent.getBroadcast(c, id, new Intent(c, ReminderReceiver.class).setAction(a).putExtra("id", id).putExtra("title", title).putExtra("body", body), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
+    private static PendingIntent fire(Context c, int id) { return PendingIntent.getBroadcast(c, id, new Intent(c, ReminderReceiver.class).setAction(FIRE).addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
+    private static PendingIntent action(Context c, String a, int id, String title, String body) { return PendingIntent.getBroadcast(c, id, new Intent(c, ReminderReceiver.class).setAction(a).addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra("id", id).putExtra("title", title).putExtra("body", body), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
     private static PendingIntent open(Context c) { return PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
 
     private static String channel(int level) { return level == STRONG ? "strong" : level == QUIET ? "quiet" : "normal"; }

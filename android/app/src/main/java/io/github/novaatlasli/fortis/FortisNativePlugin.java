@@ -186,21 +186,26 @@ public class FortisNativePlugin extends Plugin {
     }
 
     /** 状态栏和手势条的底色跟着页面走，不留白条。 */
+    private static String[] bars; // 顶、底两色和深浅；切换深色模式等会被框架改回白底，要重新上色
+
+    static void paintBars(android.app.Activity a) {
+        if (bars == null || a == null) return;
+        try {
+            int top = android.graphics.Color.parseColor(bars[0]), bottom = android.graphics.Color.parseColor(bars[1]); boolean light = "1".equals(bars[2]);
+            android.view.View v = a.getWindow().getDecorView(); // 状态栏和导航栏处的留白由最外层窗口画
+            v.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] { top, top, bottom, bottom }));
+            androidx.core.view.WindowInsetsControllerCompat w = androidx.core.view.WindowCompat.getInsetsController(a.getWindow(), v);
+            w.setAppearanceLightStatusBars(light); w.setAppearanceLightNavigationBars(light);
+        } catch (RuntimeException ignored) { }
+    }
     @PluginMethod
     public void setBars(PluginCall call) {
-        String top = call.getString("top", "#ffffff"), bottom = call.getString("bottom", "#ffffff");
-        boolean dark = call.getBoolean("dark", false);
-        getActivity().runOnUiThread(() -> {
-            try {
-                android.view.View v = (android.view.View) getBridge().getWebView().getParent();
-                v.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] { android.graphics.Color.parseColor(top), android.graphics.Color.parseColor(top), android.graphics.Color.parseColor(bottom), android.graphics.Color.parseColor(bottom) }));
-                androidx.core.view.WindowInsetsControllerCompat w = androidx.core.view.WindowCompat.getInsetsController(getActivity().getWindow(), v);
-                w.setAppearanceLightStatusBars(!dark); w.setAppearanceLightNavigationBars(!dark);
-            } catch (RuntimeException ignored) { }
-        });
+        bars = new String[] { call.getString("top", "#ffffff"), call.getString("bottom", "#ffffff"), Boolean.TRUE.equals(call.getBoolean("dark", false)) ? "0" : "1" };
+        getActivity().runOnUiThread(() -> paintBars(getActivity()));
         call.resolve();
     }
+    @Override
+    protected void handleOnConfigurationChanged(android.content.res.Configuration c) { super.handleOnConfigurationChanged(c); getActivity().getWindow().getDecorView().post(() -> paintBars(getActivity())); }
 
     /* ---------- 诊断 ---------- */
 
