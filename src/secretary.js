@@ -79,7 +79,7 @@ function eventFields(r, k) {
   const at = f => `data-r="${k}" data-f="${f}"`;
   return `<div class="tin"><input type="text" ${at('title')} value="${esc(r.title)}" placeholder="标题" aria-label="标题" class="${r.title ? '' : 'need'}">${micBtn()}</div>
     ${PK.row('date', '日期', at('date'), r.date || today())}${r.dateEnd ? PK.row('date', '至', at('dateEnd'), r.dateEnd) : ''}
-    ${PK.row('time', '开始', at('time'), r.time || '', { none: '全天' })}${r.time ? PK.row('time', '结束', at('end'), r.end || '', { none: '无' }) : ''}
+    ${PK.row('time', '开始', at('time'), r.time || '', { none: '全天' })}<div data-end="${k}" ${r.time ? '' : 'hidden'}>${PK.row('time', '结束', at('end'), r.end || '', { none: '无' })}</div>
     ${PK.row('repeat', '重复', at('repeat'), r.repeat + ((r.days || []).length ? ':' + r.days.join('') : ''))}
     ${PK.row('remind', '提醒', at('remind'), `${r.remind == null ? 10 : r.remind}:${r.level ?? ''}`).replace('class="pkf"', `class="pkf" data-kind="${r.kind || 'event'}"`)}
     <div class="tin sub"><input type="text" ${at('note')} value="${esc(r.note || '')}" placeholder="地点或备注" aria-label="地点或备注">${micBtn()}</div>`;
@@ -88,6 +88,8 @@ const evOf = r => ({ id: uid(), title: r.title, date: r.date || today(), time: r
 function evSet(r, f, v) {
   if (f === 'repeat') { const [k, d] = v.split(':'); r.repeat = k; r.days = [...(d || '')].map(Number); }
   else if (f === 'remind') { const [m, l] = v.split(':'); r.remind = +m; if (l === '' || l == null) delete r.level; else r.level = +l; }
+  else if (f === 'date' && r.dateEnd) { r.dateEnd = addDays(v, Math.max(0, diffDays(r.date, r.dateEnd))); r.date = v; const e = document.querySelector('#modal .pkf [data-f=dateEnd]'); if (e) { e.value = r.dateEnd; e.closest('.pkf').querySelector('.pkb b').textContent = PK.text('date', r.dateEnd, {}); } }
+  else if (f === 'dateEnd') r.dateEnd = v < r.date ? r.date : v;
   else r[f] = v;
 }
 function agendaCardHtml() {
@@ -118,7 +120,7 @@ function baseCardHtml() {
 }
 function openBaseEdit(id) {
   const s = agDate(); const it = dayTimeline(s).items.find(x => x.id === id); const orig = timeline(s).items.find(x => x.id === id); if (!it || !orig) return;
-  modal = { kind: 'base', id, orig, edited: it.edited, row: { tt: it.tt, td: it.td, t: fmt(it.t), remind: it.remind < 0 && !it.muted && BASE_REMIND[id] && S.settings.reminders[BASE_REMIND[id][0]] !== false ? 0 : it.remind, level: it.level, scope: 'day' } }; drawModal();
+  modal = { kind: 'base', id, orig, edited: it.edited, r0: 0, row: { tt: it.tt, td: it.td, t: fmt(it.t), remind: it.remind < 0 && !it.muted && BASE_REMIND[id] && S.settings.reminders[BASE_REMIND[id][0]] !== false ? 0 : it.remind, level: it.level, scope: 'day' } }; modal.r0 = modal.row.remind; drawModal();
 }
 
 /* ---------- 饮食打卡 ---------- */
@@ -293,7 +295,7 @@ document.addEventListener('click', e => {
     case 'bSave': case 'bHide': {
       const M = modal; const r = M.row; const ch = {};
       if (a === 'bHide') ch.hidden = true;
-      else { if (r.tt !== M.orig.tt) ch.tt = r.tt; if (r.td !== M.orig.td) ch.td = r.td; if (r.t !== fmt(M.orig.t)) ch.t = r.t; if (+r.remind >= 0 || M.edited || BASE_REMIND[M.id]) ch.remind = +r.remind; if (r.level != null) ch.level = r.level; }
+      else { if (r.tt !== M.orig.tt) ch.tt = r.tt; if (r.td !== M.orig.td) ch.td = r.td; if (r.t !== fmt(M.orig.t)) ch.t = r.t; if (+r.remind !== M.r0) ch.remind = +r.remind; if (r.level != null) ch.level = r.level; }
       if (M.id === 'train' && ch.t && r.scope === 'always') { S.settings.train = ch.t; delete ch.t; }
       if (r.scope === 'always') S.baseEdit[M.id] = Object.assign({}, S.baseEdit[M.id] || {}, ch);
       else { const l = logOf(agDate(), true); l.baseEdit = l.baseEdit || {}; l.baseEdit[M.id] = Object.assign({}, l.baseEdit[M.id] || {}, ch); }
@@ -330,7 +332,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target; if (!modal) return;
-  if (el.dataset.r != null && ['agenda', 'voice'].includes(modal.kind)) { const r = modal.kind === 'voice' ? modal.rows[+el.dataset.r].r : modal.rows[+el.dataset.r]; evSet(r, el.dataset.f, el.value); if (el.dataset.f === 'title') el.classList.toggle('need', !el.value); }
+  if (el.dataset.r != null && ['agenda', 'voice'].includes(modal.kind)) { const r = modal.kind === 'voice' ? modal.rows[+el.dataset.r].r : modal.rows[+el.dataset.r]; evSet(r, el.dataset.f, el.value); if (el.dataset.f === 'time') { const b = document.querySelector(`#modal [data-end="${el.dataset.r}"]`); if (b) b.hidden = !r.time; if (!r.time) r.end = ''; } if (el.dataset.f === 'title') el.classList.toggle('need', !el.value); }
   else if (el.dataset.bf && modal.kind === 'base') { if (el.dataset.bf === 'remind') evSet(modal.row, 'remind', el.value); else modal.row[el.dataset.bf] = el.value; }
   else if (el.dataset.fr != null && modal.kind === 'food') {
     const r = modal.rows[+el.dataset.fr]; const f = el.dataset.f; r[f] = el.value;

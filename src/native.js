@@ -20,13 +20,14 @@ const N = (() => {
   /* 0.3.0 留下的旧存档：迁移后保留作最后的备份，但去掉里面的明文令牌 */
   async function scrubLegacy(text) { const pref = P('Preferences'); if (pref) await pref.set({ key: 'fortis.v1', value: text }).catch(() => {}); }
 
-  async function permission() {
+  /* ask 为 false 时只看状态，不弹系统窗口 */
+  async function permission(ask) {
     const ln = P('LocalNotifications'); if (!ln) return false;
-    try { let p = await ln.checkPermissions(); if (p.display !== 'granted') p = await ln.requestPermissions(); return p.display === 'granted'; } catch (e) { return false; }
+    try { let p = await ln.checkPermissions(); if (p.display !== 'granted' && ask !== false) p = await ln.requestPermissions(); return p.display === 'granted'; } catch (e) { return false; }
   }
   /* 计时类提醒：按绝对时刻，换时区不变。type 决定强度 */
   async function notifyAt(id, when, title, body, type) {
-    const r = P('Reminders'); if (!r || !(await permission())) return;
+    const r = P('Reminders'); if (!r || !(await permission(false))) return;
     await r.put({ id, at: when, title, body, type: type || 'study', level: levelOf(type || 'study') }).catch(() => {});
   }
   async function cancel(id) { const r = P('Reminders'); if (r) await r.cancel({ id }).catch(() => {}); }
@@ -54,9 +55,9 @@ const N = (() => {
       if (v.minShell && cmpVer(v.minShell, SHELL_VERSION()) > 0) { onReady && onReady(v.version, true); return; }
       let html = ''; for (const u of [best.u, ...SRC.filter(x => x !== best.u)]) { try { html = await grab(u + 'index.html?t=' + Date.now(), 40000); if (html.includes('FORTIS_BUNDLE ' + v.version)) break; html = ''; } catch (e) {} }
       if (!html) return;
-      const path = `bundles/${v.version}/index.html`;
+      const path = `updates/${v.version}/index.html`; // 先放临时位置，外壳核对签名后才挪到生效的位置
       await fs.writeFile({ path, data: html, directory: 'DATA', encoding: 'utf8', recursive: true });
-      const uri = (await fs.getUri({ path: `bundles/${v.version}`, directory: 'DATA' })).uri;
+      const uri = (await fs.getUri({ path: `updates/${v.version}`, directory: 'DATA' })).uri;
       await f.applyBundle({ path: uri, version: v.version, minShell: v.minShell || '', sig: v.sig || '' });
       onReady && onReady(v.version, false);
     } catch (e) { Errs.add('更新：' + (e && e.message)); /* 签名不对或没网，都不更新 */ }

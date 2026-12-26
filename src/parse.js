@@ -62,6 +62,8 @@ function parseClause(c, ctx) {
   if ((m = cut(/(不用|不要|别)提醒(我)?/))) setR(-1);
   else if ((m = cut(new RegExp(`(?:到时候)?提前(${DUR})(?:再)?(?:提醒|通知|叫)?(?:我|一下)*`)))) setR(durMin(m[1]));
   else if ((m = cut(/(到时候|到点)?(记得)?提醒(我|一下)*/))) setR(0);
+  // “每周一到周三”
+  rest = rest.replace(/(每个?(?:周|星期|礼拜))([一二三四五六日天])(?:到|至)(?:周|星期|礼拜)?([一二三四五六日天])(?!点)/, (m0, a, x, y) => { const W = '一二三四五六日', i = W.indexOf(x === '天' ? '日' : x), j = W.indexOf(y === '天' ? '日' : y); return i < j ? a + W.slice(i, j + 1) : m0; });
   // 重复
   if ((m = cut(/每个?工作日(?:每天)?|工作日(?:每天)?|周一到周五每天|每周一到周?五/))) r.repeat = 'weekdays';
   else if ((m = cut(/(?:每(?:两|2|隔一)(?:个)?(?:周|星期|礼拜)|隔周|每隔一周)的?(?:周|星期|礼拜)?([一二三四五六日天])/))) { r.repeat = 'biweekly'; r.days = [WD_MAP[m[1]]]; }
@@ -121,6 +123,7 @@ function parseClause(c, ctx) {
   if (FIX[t] != null) t = FIX[t];
   r.title = t;
   if (!r.title && !r.time && !r.said && r.repeat === 'once') return r.rset ? { onlyRemind: r.remind } : null;
+  if (!r.time && !r.said && !ctx.date && r.repeat === 'once' && r.rset && r.remind === 0) { r.time = fmt(Math.min(1410, Math.ceil((ctx.now + 30) / 30) * 30)); r.note = '未说时间，暂定'; } // “提醒我买药”：给一个能响的时间，确认时可改
   if (r.said) ctx.date = r.date; else r.date = ctx.date || ctx.def;
   if (shift) r.date = addDays(r.date, 1); // “今晚12点”“今晚1点”是第二天凌晨
   else if (!r.said && !ctx.date && r.repeat === 'once' && r.time && r.date === ref && mins(r.time) < ctx.now) r.date = addDays(ref, 1); // 没说哪天，而这个时间今天已经过了

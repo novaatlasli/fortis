@@ -70,7 +70,7 @@ function classifyLocal(text) {
   const eatFlush = () => { if (!eat.length) return; const m = estimateMeal(eat.join('，')); m.items.forEach(it => out.push({ kind: 'food', meal: m.meal, r: foodRow(it) })); if (m.water) out.push({ kind: 'water', ml: m.water }); eat.length = 0; };
   normSay(text).split(/[，。；;！!？?\n]|然后|另外|还有就是/).map(x => x.trim()).filter(Boolean).forEach(c => {
     if (/^(帮我)?(记住|记一下|记下来|备忘)[:：]?/.test(c)) { flush(); const t = c.replace(/^(帮我)?(记住|记一下|记下来|备忘)[:：]?/, ''); if (t) out.push({ kind: 'mem', tier: 'core', text: t }); return; }
-    if (/疼|痛|酸|不舒服|扭到|扭了|拉伤|发麻/.test(c) && BODY_RE.test(c)) { flush(); const p = c.match(BODY_RE)[1]; out.push({ kind: 'body', part: BODY_MAP[p] || p, note: c }); return; }
+    if (/疼|痛|酸|不舒服|扭到|扭了|拉伤|发麻/.test(c) && BODY_RE.test(c) && !(WHEN_RE.test(c) && /去|看|约|诊|医院|复查|按摩|提醒/.test(c))) { flush(); const p = c.match(BODY_RE)[1]; out.push({ kind: 'body', part: BODY_MAP[p] || p, note: c }); return; }
     if ((/吃了|喝了|喝掉|吃完/.test(c) || (/吃的|喝的|早餐|午餐|晚餐|早饭|午饭|晚饭|加餐/.test(c) && !/点|提醒|约|和.+一起/.test(c)) || (eat.length && !WHEN_RE.test(c) && !estimateOne(c).unknown)) && !/明|后天|要吃|去吃/.test(c)) { flush(); eat.push(c); return; }
     eatFlush();
     if (WHEN_RE.test(c) || ag.length) { ag.push(c); return; }
@@ -96,8 +96,10 @@ function voiceHtml() {
     ${M.rows.length ? `<button class="btn go block" style="margin-top:12px" data-act="vSave">${M.rows.length > 1 ? `全部保存（${M.rows.length}）` : '保存'}</button>` : ''}</div></div>`;
 }
 async function voiceSave() {
-  const M = modal, rows = M.rows; const bad = rows.find(x => x.kind === 'event' && !x.r.title && !x.r.time); if (bad) { toast('请填写事项'); return; }
+  const M = modal, rows = M.rows; if (M.busy) return; const bad = rows.find(x => x.kind === 'event' && !x.r.title && !x.r.time); if (bad) { toast('请填写事项'); return; }
   const mems = rows.filter(x => x.kind === 'mem'); if (mems.length && !DB.ok) { toast('数据库没有打开，备忘暂时无法保存'); return; }
+  M.busy = true; // 备忘要写数据库，先写它；写不进去就整体不存，可以重试
+  try { while (mems.length) { const x = mems[0]; if (x.text.trim()) await Mem.add({ tier: x.tier, text: x.text, source: '语音' }); mems.shift(); x.saved = true; } } catch (e) { M.rows = rows.filter(x => !x.saved); M.busy = false; drawModal(); throw e; }
   let day = null; const l = logOf(today(), true);
   rows.forEach(x => {
     if (x.kind === 'event') { S.agenda.push(evOf(x.r)); day = day || x.r.date; }
@@ -105,7 +107,6 @@ async function voiceSave() {
     else if (x.kind === 'water') { l.water = (l.water || 0) + +x.ml; (l.waterLog = l.waterLog || []).push(+x.ml); }
     else if (x.kind === 'body') (l.discomfort = l.discomfort || []).push({ part: DISCOMFORT_PARTS.includes(x.part) ? x.part : '其他', level: 1, note: x.note, t: Date.now() });
   });
-  for (const x of mems) if (x.text.trim()) await Mem.add({ tier: x.tier, text: x.text, source: '语音' });
   if (DB.ok) Mem.say('user', M.text, 'voice', { offline: true, saved: rows.map(x => x.kind) }).catch(() => {}); // 原话留底，联网后供 Eva 复查
   modal = null; drawModal(); save(); if (day) { scheduleAgenda(); if (V.tab === 'agenda') V.agDate = day === today() ? null : day; } render(); toast(`已保存 ${rows.length} 项`);
 }
@@ -123,4 +124,5 @@ document.addEventListener('click', async e => {
     case 'fabToggle': S.settings.fab = S.settings.fab === false; save(); render(); break;
   }
 });
-document.addEventListener('input', e => { const el = e.target; if (!modal || modal.kind !== 'voice' || el.dataset.vr == null) return; const x = modal.rows[+el.dataset.vr], f = el.dataset.f; if (x.kind === 'food') { x.r[f] = el.value; } else x[f] = el.value; });
+document.addEventListener('input', e => { const el = e.target; if (!modal || modal.kind !== 'voice' || el.dataset.vr == null) return; const x = modal.rows[+el.dataset.vr], f = el.dataset.f; if (x.kind !== 'food') { x[f] = el.value; return; } x.r[f] = el.value;
+  if (f === 'g' && x.r.kpg != null && +el.value > 0) { x.r.kcal = Math.round(x.r.kpg * el.value); x.r.p = Math.round(x.r.ppg * el.value * 10) / 10; const b = el.closest('.ved'); b.querySelector('[data-f=kcal]').value = x.r.kcal; b.querySelector('[data-f=p]').value = x.r.p; } });

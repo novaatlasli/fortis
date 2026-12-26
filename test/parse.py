@@ -52,6 +52,8 @@ C = {
  '每周三周五晚上八点健身': ['健身|2026-12-30|20:00||weekly|35|10|'],
  '每天晚上十一点提醒我睡觉': ['睡觉|2026-12-26|23:00||daily||0|'],
  '晚上十点到十二点看比赛': ['看比赛|2026-12-26|22:00|00:00|once||10|'],
+ '每周一到周三早上八点上课': ['上课|2026-12-28|08:00||weekly|123|10|'],
+ '提醒我买药': ['买药|2026-12-26|16:30||once||0|'],
  '半小时后关火': ['关火|2026-12-26|16:30||once||0|'],
  '明天买牛奶，取快递': ['买牛奶|2026-12-27|||once||10|', '取快递|2026-12-27|||once||10|'],
 }
@@ -72,6 +74,7 @@ with sync_playwright() as p:
     def rem(ev, days=30): return g.evaluate("([ev, d]) => { S.baseEdit = {}; S.agenda = ev.map((e, i) => Object.assign({id: 'e' + i, title: 'X', date: today(), time: '15:00', repeat: 'once', days: [], remind: 10}, e)); return buildReminders(Date.now(), d).map(x => ymd(new Date(x.at)) + ' ' + fmt(new Date(x.at).getHours() * 60 + new Date(x.at).getMinutes()) + ' ' + x.title + '：' + x.body) }", [ev, days])
     r = rem([{'time': '16:05'}]); ok(r == ['2026-12-26 16:05 X：16:05'], '来不及提前的改为准时', r)
     r = rem([{'time': '16:30', 'remind': 19}]); ok(r == ['2026-12-26 16:11 X：16:30，19 分钟后开始'], '任意提前量', r)
+    ok(g.evaluate("() => { S.agenda = [{id:'q',title:'X',date:today(),time:'16:05',repeat:'once',days:[],remind:10}]; const at = new Date(2026,11,26,15,55).getTime(); return buildReminders(Date.now(), 1, new Set(['q|2026-12-26|' + at])).length }") == 0, '提前提醒响过后不再补响')
     r = rem([{'repeat': 'daily', 'date': '2027-01-20'}]); ok(len(r) == 6 and r[0].startswith('2027-01-20 14:50'), '以后才开始的不提前响', r)
     r = rem([{'repeat': 'weekly', 'days': [0], 'skip': ['2026-12-27']}]); ok(r[0].startswith('2027-01-03'), '跳过的那次不响', r)
     r = rem([{'repeat': 'weekly', 'days': [3], 'time': '00:20', 'remind': 30}]); ok(r[0].startswith('2026-12-29 23:50'), '跨午夜落在前一天', r)
@@ -85,6 +88,9 @@ with sync_playwright() as p:
     r = B({}); ok(r[:4] == ['16:30到训练时间了', '22:30睡前拉伸', '23:00该上床了', '07:05早晨激活 10 分钟'], '每日提醒', r)
     r = B({'evening': {'hidden': True}}); ok('22:30睡前拉伸' not in r, '隐藏的计划项不响', r)
     r = B({'train': {'remind': 0}}); ok(len([x for x in r if x.startswith('16:30')]) == 2, '同一时刻不重复响', r)
+    ok(g.evaluate("() => { S.agenda = []; S.baseEdit = {}; const w = S.settings.sleep; S.settings.sleep = '00:30'; const n = new Date(2026,11,27,0,5).getTime(); const r = buildReminders(n, 1).some(x => x.type === 'bed' && x.at === new Date(2026,11,27,0,30).getTime()); S.settings.sleep = w; return r }"), '零点后睡觉提醒还在')
+    ok(g.evaluate("classifyLocal('明天下午3点去医院看膝盖疼').map(x => x.kind).join()") == 'event', '看医生记成日程')
+    ok(g.evaluate("() => { const r = {date:'2027-01-03',dateEnd:'2027-01-05'}; evSet(r,'date','2027-01-10'); return r.dateEnd }") == '2027-01-12', '多天日程改开始日，结束日跟着移')
     r = B({'bed': {'remind': -1}}); ok(not any('床' in x for x in r), '单独关掉某一项', r)
     ok(g.evaluate("() => { modal = null; openAgendaCard([{title:'开会',date:today(),time:'20:00',end:'',repeat:'once',days:[],remind:19,note:''}]); return document.querySelector('.pkf[data-t=remind] .pkb b').textContent }") == '提前 19 分钟', '确认卡显示实际提前量')
     W = lambda t: g.evaluate("t => { const r = estimateMeal(t); return [r.water, r.items.map(x => x.name).join('，')] }", t)

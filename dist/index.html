@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- FORTIS_BUNDLE 0.4.1 -->
 <html lang="zh-CN"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-X1Xm0HwW6yRmEwXV9ZOb9c91GyxV31ySwKLYtxehyvc='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-sJLkq/KoUFSqZgsQUZHpwSdOsjZetbPeUnXAQWLwfvo='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4ea8ee">
 <title>Fortis</title>
@@ -836,13 +836,14 @@ const N = (() => {
   /* 0.3.0 留下的旧存档：迁移后保留作最后的备份，但去掉里面的明文令牌 */
   async function scrubLegacy(text) { const pref = P('Preferences'); if (pref) await pref.set({ key: 'fortis.v1', value: text }).catch(() => {}); }
 
-  async function permission() {
+  /* ask 为 false 时只看状态，不弹系统窗口 */
+  async function permission(ask) {
     const ln = P('LocalNotifications'); if (!ln) return false;
-    try { let p = await ln.checkPermissions(); if (p.display !== 'granted') p = await ln.requestPermissions(); return p.display === 'granted'; } catch (e) { return false; }
+    try { let p = await ln.checkPermissions(); if (p.display !== 'granted' && ask !== false) p = await ln.requestPermissions(); return p.display === 'granted'; } catch (e) { return false; }
   }
   /* 计时类提醒：按绝对时刻，换时区不变。type 决定强度 */
   async function notifyAt(id, when, title, body, type) {
-    const r = P('Reminders'); if (!r || !(await permission())) return;
+    const r = P('Reminders'); if (!r || !(await permission(false))) return;
     await r.put({ id, at: when, title, body, type: type || 'study', level: levelOf(type || 'study') }).catch(() => {});
   }
   async function cancel(id) { const r = P('Reminders'); if (r) await r.cancel({ id }).catch(() => {}); }
@@ -870,9 +871,9 @@ const N = (() => {
       if (v.minShell && cmpVer(v.minShell, SHELL_VERSION()) > 0) { onReady && onReady(v.version, true); return; }
       let html = ''; for (const u of [best.u, ...SRC.filter(x => x !== best.u)]) { try { html = await grab(u + 'index.html?t=' + Date.now(), 40000); if (html.includes('FORTIS_BUNDLE ' + v.version)) break; html = ''; } catch (e) {} }
       if (!html) return;
-      const path = `bundles/${v.version}/index.html`;
+      const path = `updates/${v.version}/index.html`; // 先放临时位置，外壳核对签名后才挪到生效的位置
       await fs.writeFile({ path, data: html, directory: 'DATA', encoding: 'utf8', recursive: true });
-      const uri = (await fs.getUri({ path: `bundles/${v.version}`, directory: 'DATA' })).uri;
+      const uri = (await fs.getUri({ path: `updates/${v.version}`, directory: 'DATA' })).uri;
       await f.applyBundle({ path: uri, version: v.version, minShell: v.minShell || '', sig: v.sig || '' });
       onReady && onReady(v.version, false);
     } catch (e) { Errs.add('更新：' + (e && e.message)); /* 签名不对或没网，都不更新 */ }
@@ -2750,6 +2751,8 @@ function parseClause(c, ctx) {
   if ((m = cut(/(不用|不要|别)提醒(我)?/))) setR(-1);
   else if ((m = cut(new RegExp(`(?:到时候)?提前(${DUR})(?:再)?(?:提醒|通知|叫)?(?:我|一下)*`)))) setR(durMin(m[1]));
   else if ((m = cut(/(到时候|到点)?(记得)?提醒(我|一下)*/))) setR(0);
+  // “每周一到周三”
+  rest = rest.replace(/(每个?(?:周|星期|礼拜))([一二三四五六日天])(?:到|至)(?:周|星期|礼拜)?([一二三四五六日天])(?!点)/, (m0, a, x, y) => { const W = '一二三四五六日', i = W.indexOf(x === '天' ? '日' : x), j = W.indexOf(y === '天' ? '日' : y); return i < j ? a + W.slice(i, j + 1) : m0; });
   // 重复
   if ((m = cut(/每个?工作日(?:每天)?|工作日(?:每天)?|周一到周五每天|每周一到周?五/))) r.repeat = 'weekdays';
   else if ((m = cut(/(?:每(?:两|2|隔一)(?:个)?(?:周|星期|礼拜)|隔周|每隔一周)的?(?:周|星期|礼拜)?([一二三四五六日天])/))) { r.repeat = 'biweekly'; r.days = [WD_MAP[m[1]]]; }
@@ -2809,6 +2812,7 @@ function parseClause(c, ctx) {
   if (FIX[t] != null) t = FIX[t];
   r.title = t;
   if (!r.title && !r.time && !r.said && r.repeat === 'once') return r.rset ? { onlyRemind: r.remind } : null;
+  if (!r.time && !r.said && !ctx.date && r.repeat === 'once' && r.rset && r.remind === 0) { r.time = fmt(Math.min(1410, Math.ceil((ctx.now + 30) / 30) * 30)); r.note = '未说时间，暂定'; } // “提醒我买药”：给一个能响的时间，确认时可改
   if (r.said) ctx.date = r.date; else r.date = ctx.date || ctx.def;
   if (shift) r.date = addDays(r.date, 1); // “今晚12点”“今晚1点”是第二天凌晨
   else if (!r.said && !ctx.date && r.repeat === 'once' && r.time && r.date === ref && mins(r.time) < ctx.now) r.date = addDays(ref, 1); // 没说哪天，而这个时间今天已经过了
@@ -2873,7 +2877,7 @@ const PK = {
 function pkSet(f, v) {
   const inp = f.querySelector('input[type=hidden]'); if (inp.value === v) return; inp.value = v;
   f.querySelector('.pkb b').textContent = PK.text(f.dataset.t, v, { none: f.dataset.none });
-  inp.dispatchEvent(new Event('input', { bubbles: true })); clearTimeout(f._t); f._t = setTimeout(() => inp.dispatchEvent(new Event('change', { bubbles: true })), 350);
+  inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
 }
 function pkClose(f) { f.classList.remove('open'); f.querySelector('.pkx').hidden = true; f.querySelector('.pkx').innerHTML = ''; f.querySelector('.pkb').setAttribute('aria-expanded', 'false'); }
 function pkOpen(f) {
@@ -2943,8 +2947,10 @@ function toastUndo(msg, fn) {
 const copyText = t => navigator.clipboard.writeText(t).then(() => toast('已复制'), () => toast('复制失败'));
 const PRESS = {
   ev(id) {
-    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const old = JSON.stringify(S.agenda);
-    const undo = () => { S.agenda = JSON.parse(old); agChanged(); }; const go = msg => { agChanged(); toastUndo(msg, undo); };
+    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const old = JSON.stringify(ev), at = S.agenda.indexOf(ev);
+    const undo = () => { const o = JSON.parse(old), i = S.agenda.findIndex(x => x.id === id); if (i >= 0) S.agenda[i] = o; else S.agenda.splice(at, 0, o); agChanged(); }; // 只还原这一条
+    
+    const go = msg => { agChanged(); toastUndo(msg, undo); };
     return [['编辑', 'edit', () => document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click()],
       once && ev.time && ['推迟 1 小时', 'later', () => { const t = mins(ev.time) + 60; if (ev.end) ev.end = fmt(mins(ev.end) + 60); ev.time = fmt(t); if (t >= 1440) ev.date = addDays(ev.date, 1); go(`已推迟到 ${ev.time}`); }],
       once && ['移到明天', 'arrow', () => { const n = addDays(ev.date < today() ? today() : ev.date, 1); if (ev.dateEnd) ev.dateEnd = addDays(ev.dateEnd, diffDays(ev.date, n)); ev.date = n; go(`已移到 ${shortDate(n)}`); }],
@@ -3097,7 +3103,7 @@ function classifyLocal(text) {
   const eatFlush = () => { if (!eat.length) return; const m = estimateMeal(eat.join('，')); m.items.forEach(it => out.push({ kind: 'food', meal: m.meal, r: foodRow(it) })); if (m.water) out.push({ kind: 'water', ml: m.water }); eat.length = 0; };
   normSay(text).split(/[，。；;！!？?\n]|然后|另外|还有就是/).map(x => x.trim()).filter(Boolean).forEach(c => {
     if (/^(帮我)?(记住|记一下|记下来|备忘)[:：]?/.test(c)) { flush(); const t = c.replace(/^(帮我)?(记住|记一下|记下来|备忘)[:：]?/, ''); if (t) out.push({ kind: 'mem', tier: 'core', text: t }); return; }
-    if (/疼|痛|酸|不舒服|扭到|扭了|拉伤|发麻/.test(c) && BODY_RE.test(c)) { flush(); const p = c.match(BODY_RE)[1]; out.push({ kind: 'body', part: BODY_MAP[p] || p, note: c }); return; }
+    if (/疼|痛|酸|不舒服|扭到|扭了|拉伤|发麻/.test(c) && BODY_RE.test(c) && !(WHEN_RE.test(c) && /去|看|约|诊|医院|复查|按摩|提醒/.test(c))) { flush(); const p = c.match(BODY_RE)[1]; out.push({ kind: 'body', part: BODY_MAP[p] || p, note: c }); return; }
     if ((/吃了|喝了|喝掉|吃完/.test(c) || (/吃的|喝的|早餐|午餐|晚餐|早饭|午饭|晚饭|加餐/.test(c) && !/点|提醒|约|和.+一起/.test(c)) || (eat.length && !WHEN_RE.test(c) && !estimateOne(c).unknown)) && !/明|后天|要吃|去吃/.test(c)) { flush(); eat.push(c); return; }
     eatFlush();
     if (WHEN_RE.test(c) || ag.length) { ag.push(c); return; }
@@ -3123,8 +3129,10 @@ function voiceHtml() {
     ${M.rows.length ? `<button class="btn go block" style="margin-top:12px" data-act="vSave">${M.rows.length > 1 ? `全部保存（${M.rows.length}）` : '保存'}</button>` : ''}</div></div>`;
 }
 async function voiceSave() {
-  const M = modal, rows = M.rows; const bad = rows.find(x => x.kind === 'event' && !x.r.title && !x.r.time); if (bad) { toast('请填写事项'); return; }
+  const M = modal, rows = M.rows; if (M.busy) return; const bad = rows.find(x => x.kind === 'event' && !x.r.title && !x.r.time); if (bad) { toast('请填写事项'); return; }
   const mems = rows.filter(x => x.kind === 'mem'); if (mems.length && !DB.ok) { toast('数据库没有打开，备忘暂时无法保存'); return; }
+  M.busy = true; // 备忘要写数据库，先写它；写不进去就整体不存，可以重试
+  try { while (mems.length) { const x = mems[0]; if (x.text.trim()) await Mem.add({ tier: x.tier, text: x.text, source: '语音' }); mems.shift(); x.saved = true; } } catch (e) { M.rows = rows.filter(x => !x.saved); M.busy = false; drawModal(); throw e; }
   let day = null; const l = logOf(today(), true);
   rows.forEach(x => {
     if (x.kind === 'event') { S.agenda.push(evOf(x.r)); day = day || x.r.date; }
@@ -3132,7 +3140,6 @@ async function voiceSave() {
     else if (x.kind === 'water') { l.water = (l.water || 0) + +x.ml; (l.waterLog = l.waterLog || []).push(+x.ml); }
     else if (x.kind === 'body') (l.discomfort = l.discomfort || []).push({ part: DISCOMFORT_PARTS.includes(x.part) ? x.part : '其他', level: 1, note: x.note, t: Date.now() });
   });
-  for (const x of mems) if (x.text.trim()) await Mem.add({ tier: x.tier, text: x.text, source: '语音' });
   if (DB.ok) Mem.say('user', M.text, 'voice', { offline: true, saved: rows.map(x => x.kind) }).catch(() => {}); // 原话留底，联网后供 Eva 复查
   modal = null; drawModal(); save(); if (day) { scheduleAgenda(); if (V.tab === 'agenda') V.agDate = day === today() ? null : day; } render(); toast(`已保存 ${rows.length} 项`);
 }
@@ -3150,7 +3157,8 @@ document.addEventListener('click', async e => {
     case 'fabToggle': S.settings.fab = S.settings.fab === false; save(); render(); break;
   }
 });
-document.addEventListener('input', e => { const el = e.target; if (!modal || modal.kind !== 'voice' || el.dataset.vr == null) return; const x = modal.rows[+el.dataset.vr], f = el.dataset.f; if (x.kind === 'food') { x.r[f] = el.value; } else x[f] = el.value; });
+document.addEventListener('input', e => { const el = e.target; if (!modal || modal.kind !== 'voice' || el.dataset.vr == null) return; const x = modal.rows[+el.dataset.vr], f = el.dataset.f; if (x.kind !== 'food') { x[f] = el.value; return; } x.r[f] = el.value;
+  if (f === 'g' && x.r.kpg != null && +el.value > 0) { x.r.kcal = Math.round(x.r.kpg * el.value); x.r.p = Math.round(x.r.ppg * el.value * 10) / 10; const b = el.closest('.ved'); b.querySelector('[data-f=kcal]').value = x.r.kcal; b.querySelector('[data-f=p]').value = x.r.p; } });
 
 // 提醒：把往后一段时间的每一次提醒都算成具体时刻，再交给系统。
 // 重复事项不用系统的“每周几点”循环，因为那样跳过一次、下个月才开始、跨午夜提前提醒都会响错。
@@ -3164,28 +3172,28 @@ const leadText = n => n % 10080 === 0 && n ? `${n / 10080} 周` : n % 1440 === 0
 const remindName = n => n < 0 ? '不提醒' : n === 0 ? '准时' : '提前 ' + leadText(n);
 
 /* 纯计算：返回 [{ at: 时间戳, title, body, type }]，按时间排好 */
-function buildReminders(nowMs, days) {
+function buildReminders(nowMs, days, sent) {
   agendaInit(); days = days || REMIND_DAYS; const list = [], d0 = ymd(new Date(nowMs));
   const stamp = (d, m) => { const x = parse(d); x.setHours(0, m, 0, 0); return x.getTime(); }; // 按本地时钟算，夏令时切换也对
-  const push = (d, m, lead, title, body, type, level) => {
-    const start = stamp(d, m); let at = stamp(d, m - lead); if (start <= nowMs) return;
-    if (at <= nowMs) { at = start; lead = 0; } // 已经过了提前量：改为准时提醒，不能不响
-    list.push({ at, title: title || '日程', body: body(lead), type, level: level != null ? level : levelOf(type) });
+  const push = (d, m, lead, title, body, type, level, key) => {
+    const start = stamp(d, m); let at = stamp(d, m - lead); if (start <= nowMs) return; key = key + '|' + d;
+    if (at <= nowMs) { if (sent && sent.has(key + '|' + at)) return; at = start; lead = 0; } // 已经过了提前量：改为准时提醒，不能不响
+    list.push({ at, title: title || '日程', body: body(lead), type, level: level != null ? level : levelOf(type), key });
   };
-  const longest = Math.min(60, Math.ceil(Math.max(0, ...S.agenda.map(e => +e.remind || 0)) / 1440));
-  for (let k = 0; k <= days + longest; k++) {
+  const longest = Math.min(400, Math.ceil(Math.max(0, ...S.agenda.map(e => +e.remind || 0)) / 1440));
+  for (let k = -1; k <= days + longest; k++) { // 从昨天算起：过了零点的“上床”属于昨天那条时间线
     const d = addDays(d0, k);
     S.agenda.forEach(ev => {
       if (ev.remind == null || ev.remind < 0 || !occurs(ev, d) || (ev.dateEnd && d !== ev.date)) return;
       const body = lead => ev.time ? [ev.time, ev.note, lead ? leadText(lead) + '后开始' : ''].filter(Boolean).join('，')
         : [(lead >= 1440 ? shortDate(d) : '今天') + (ev.kind === 'deadline' ? '截止' : ''), (ev.note || '').replace(/，?截止$/, '')].filter(Boolean).join('，');
-      push(d, ev.time ? mins(ev.time) : 480, +ev.remind, ev.title, body, ev.kind || 'event', ev.level);
+      push(d, ev.time ? mins(ev.time) : 480, +ev.remind, ev.title, body, ev.kind || 'event', ev.level, ev.id);
     });
     if (k > days) continue;
     dayTimeline(d).items.filter(x => x.base).forEach(x => {
       const def = BASE_REMIND[x.id], on = def && S.settings.reminders[def[0]] !== false; const lead = x.remind >= 0 ? x.remind : on && !x.muted ? 0 : -1; if (lead < 0) return;
       if (x.id === 'train' && d === d0 && !isTrainType(typeOf(d))) return; // 今天是休息日
-      push(d, x.t, lead, x.edited || !def ? x.tt : def[1], () => (x.edited || !def ? x.td || '' : def[2]), def ? def[0] : 'plan', x.level);
+      push(d, x.t, lead, x.edited || !def ? x.tt : def[1], () => (x.edited || !def ? x.td || '' : def[2]), def ? def[0] : 'plan', x.level, 'b:' + x.id);
     });
   }
   list.sort((a, b) => a.at - b.at); const seen = new Set(), until = stamp(addDays(d0, days + 1), 0);
@@ -3193,19 +3201,24 @@ function buildReminders(nowMs, days) {
 }
 let remindJob = Promise.resolve();
 /* 排队执行：连着改几次时不会互相踩 */
-function scheduleAgenda() { remindJob = remindJob.then(doSchedule).catch(e => { try { Errs.add('提醒没有排上：' + (e && e.message)); } catch (x) {} }); return remindJob; }
+let remindWait = null;
+function scheduleAgenda() { return remindWait || (remindWait = new Promise(r => setTimeout(() => { remindWait = null; r(runSchedule()); }, 250))); }
+function runSchedule() { remindJob = remindJob.then(doSchedule).catch(e => { try { Errs.add('提醒没有排上：' + (e && e.message)); } catch (x) {} }); return remindJob; }
 const localIso = ts => { const d = new Date(ts); return `${ymd(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
 async function doSchedule() {
   const nat = N.P('Reminders'), ln = N.P('LocalNotifications'); if (!nat || !ln) return;
-  const now = Date.now(), list = buildReminders(now); if (list.length && !(await N.permission())) return;
+  const lg = await nat.log().catch(() => ({ list: [] })), sent = new Set(lg.list.filter(x => x.real && x.key).map(x => x.key + '|' + x.at)); // 已经响过的提前提醒，不再补一条准时的
+  const now = Date.now(), list = buildReminders(now, REMIND_DAYS, sent); S.remindTz = new Date().getTimezoneOffset(); S.agendaDay = today();
+  const first = !S.askedNotify; if (list.length && first) { S.askedNotify = 1; Store.put(S); await N.permission(); } // 只在第一次申请；之后由“权限”里进系统设置
   if (!S.remindNative) { // 0.4.0 以前交给通知插件的，全部撤掉，免得响两次
     const old = new Set([1, 2, 3, 4, ...(S.agendaNids || [])]); try { ((await ln.getPending()).notifications || []).forEach(n => old.add(n.id)); } catch (e) {}
     await ln.cancel({ notifications: [...old].map(id => ({ id })) }).catch(() => {}); delete S.agendaNids; S.remindNative = 1;
   }
-  if (list.length) list.push({ at: now + (REMIND_DAYS + 1) * 864e5, title: '提醒即将中断', body: '已超过 30 天未打开 Fortis，打开一次即可恢复提醒。', type: 'app', level: 1 });
+  if (list.length) list.push({ at: now + (REMIND_DAYS + 1) * 864e5, title: '提醒即将中断', body: '已超过 30 天未打开 Fortis，打开一次即可恢复提醒。', type: 'app', level: 1, key: 'app' });
+  const used = new Set(), idOf = k => { let h = 2166136261; for (const c of k) h = Math.imul(h ^ c.codePointAt(0), 16777619); h = 2000 + ((h >>> 0) % 1000000000); while (used.has(h)) h++; used.add(h); return h; }; // 同一件事编号不变，新的不会盖掉没看的旧通知
   // 交给外壳的是当地时间，换时区后外壳自己重算；开机、更新应用后也由外壳重排
-  await nat.setAll({ list: list.map((n, i) => ({ id: 2000 + i, local: localIso(n.at), title: n.title, body: n.body, level: n.level, type: n.type })) });
-  S.remindTz = new Date().getTimezoneOffset(); S.agendaDay = today(); Store.put(S);
+  await nat.setAll({ list: list.map(n => ({ id: idOf(n.key + '|' + n.at), key: n.key, local: localIso(n.at), title: n.title, body: n.body, level: n.level, type: n.type })) });
+  Store.put(S);
 }
 /* 换了时区或换了一天，重新排 */
 function remindStale() { return S.agendaDay !== today() || S.remindTz !== new Date().getTimezoneOffset(); }
@@ -3314,7 +3327,7 @@ function eventFields(r, k) {
   const at = f => `data-r="${k}" data-f="${f}"`;
   return `<div class="tin"><input type="text" ${at('title')} value="${esc(r.title)}" placeholder="标题" aria-label="标题" class="${r.title ? '' : 'need'}">${micBtn()}</div>
     ${PK.row('date', '日期', at('date'), r.date || today())}${r.dateEnd ? PK.row('date', '至', at('dateEnd'), r.dateEnd) : ''}
-    ${PK.row('time', '开始', at('time'), r.time || '', { none: '全天' })}${r.time ? PK.row('time', '结束', at('end'), r.end || '', { none: '无' }) : ''}
+    ${PK.row('time', '开始', at('time'), r.time || '', { none: '全天' })}<div data-end="${k}" ${r.time ? '' : 'hidden'}>${PK.row('time', '结束', at('end'), r.end || '', { none: '无' })}</div>
     ${PK.row('repeat', '重复', at('repeat'), r.repeat + ((r.days || []).length ? ':' + r.days.join('') : ''))}
     ${PK.row('remind', '提醒', at('remind'), `${r.remind == null ? 10 : r.remind}:${r.level ?? ''}`).replace('class="pkf"', `class="pkf" data-kind="${r.kind || 'event'}"`)}
     <div class="tin sub"><input type="text" ${at('note')} value="${esc(r.note || '')}" placeholder="地点或备注" aria-label="地点或备注">${micBtn()}</div>`;
@@ -3323,6 +3336,8 @@ const evOf = r => ({ id: uid(), title: r.title, date: r.date || today(), time: r
 function evSet(r, f, v) {
   if (f === 'repeat') { const [k, d] = v.split(':'); r.repeat = k; r.days = [...(d || '')].map(Number); }
   else if (f === 'remind') { const [m, l] = v.split(':'); r.remind = +m; if (l === '' || l == null) delete r.level; else r.level = +l; }
+  else if (f === 'date' && r.dateEnd) { r.dateEnd = addDays(v, Math.max(0, diffDays(r.date, r.dateEnd))); r.date = v; const e = document.querySelector('#modal .pkf [data-f=dateEnd]'); if (e) { e.value = r.dateEnd; e.closest('.pkf').querySelector('.pkb b').textContent = PK.text('date', r.dateEnd, {}); } }
+  else if (f === 'dateEnd') r.dateEnd = v < r.date ? r.date : v;
   else r[f] = v;
 }
 function agendaCardHtml() {
@@ -3353,7 +3368,7 @@ function baseCardHtml() {
 }
 function openBaseEdit(id) {
   const s = agDate(); const it = dayTimeline(s).items.find(x => x.id === id); const orig = timeline(s).items.find(x => x.id === id); if (!it || !orig) return;
-  modal = { kind: 'base', id, orig, edited: it.edited, row: { tt: it.tt, td: it.td, t: fmt(it.t), remind: it.remind < 0 && !it.muted && BASE_REMIND[id] && S.settings.reminders[BASE_REMIND[id][0]] !== false ? 0 : it.remind, level: it.level, scope: 'day' } }; drawModal();
+  modal = { kind: 'base', id, orig, edited: it.edited, r0: 0, row: { tt: it.tt, td: it.td, t: fmt(it.t), remind: it.remind < 0 && !it.muted && BASE_REMIND[id] && S.settings.reminders[BASE_REMIND[id][0]] !== false ? 0 : it.remind, level: it.level, scope: 'day' } }; modal.r0 = modal.row.remind; drawModal();
 }
 
 /* ---------- 饮食打卡 ---------- */
@@ -3528,7 +3543,7 @@ document.addEventListener('click', e => {
     case 'bSave': case 'bHide': {
       const M = modal; const r = M.row; const ch = {};
       if (a === 'bHide') ch.hidden = true;
-      else { if (r.tt !== M.orig.tt) ch.tt = r.tt; if (r.td !== M.orig.td) ch.td = r.td; if (r.t !== fmt(M.orig.t)) ch.t = r.t; if (+r.remind >= 0 || M.edited || BASE_REMIND[M.id]) ch.remind = +r.remind; if (r.level != null) ch.level = r.level; }
+      else { if (r.tt !== M.orig.tt) ch.tt = r.tt; if (r.td !== M.orig.td) ch.td = r.td; if (r.t !== fmt(M.orig.t)) ch.t = r.t; if (+r.remind !== M.r0) ch.remind = +r.remind; if (r.level != null) ch.level = r.level; }
       if (M.id === 'train' && ch.t && r.scope === 'always') { S.settings.train = ch.t; delete ch.t; }
       if (r.scope === 'always') S.baseEdit[M.id] = Object.assign({}, S.baseEdit[M.id] || {}, ch);
       else { const l = logOf(agDate(), true); l.baseEdit = l.baseEdit || {}; l.baseEdit[M.id] = Object.assign({}, l.baseEdit[M.id] || {}, ch); }
@@ -3565,7 +3580,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target; if (!modal) return;
-  if (el.dataset.r != null && ['agenda', 'voice'].includes(modal.kind)) { const r = modal.kind === 'voice' ? modal.rows[+el.dataset.r].r : modal.rows[+el.dataset.r]; evSet(r, el.dataset.f, el.value); if (el.dataset.f === 'title') el.classList.toggle('need', !el.value); }
+  if (el.dataset.r != null && ['agenda', 'voice'].includes(modal.kind)) { const r = modal.kind === 'voice' ? modal.rows[+el.dataset.r].r : modal.rows[+el.dataset.r]; evSet(r, el.dataset.f, el.value); if (el.dataset.f === 'time') { const b = document.querySelector(`#modal [data-end="${el.dataset.r}"]`); if (b) b.hidden = !r.time; if (!r.time) r.end = ''; } if (el.dataset.f === 'title') el.classList.toggle('need', !el.value); }
   else if (el.dataset.bf && modal.kind === 'base') { if (el.dataset.bf === 'remind') evSet(modal.row, 'remind', el.value); else modal.row[el.dataset.bf] = el.value; }
   else if (el.dataset.fr != null && modal.kind === 'food') {
     const r = modal.rows[+el.dataset.fr]; const f = el.dataset.f; r[f] = el.value;

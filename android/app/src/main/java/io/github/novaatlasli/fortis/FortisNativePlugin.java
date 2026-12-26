@@ -102,10 +102,14 @@ public class FortisNativePlugin extends Plugin {
         if (path == null) { call.reject("缺少路径"); return; }
         if (path.startsWith("file://")) path = path.substring(7);
         File html = new File(path, "index.html");
-        String root = getContext().getFilesDir().getPath() + "/bundles/";
+        String root = getContext().getFilesDir().getPath() + "/updates/", version = call.getString("version", "");
+        if (!version.matches("\\d+\\.\\d+\\.\\d+")) { call.reject("版本号不对"); return; }
         try {
             if (!html.getCanonicalPath().startsWith(new File(root).getCanonicalPath() + "/")) { call.reject("更新位置不对"); return; }
-            if (!UpdateCheck.ok(html, call.getString("version", ""), call.getString("minShell", ""), call.getString("sig", ""))) { html.delete(); call.reject("更新签名不对，已丢弃"); return; }
+            if (!UpdateCheck.ok(html, version, call.getString("minShell", ""), call.getString("sig", ""))) { html.delete(); call.reject("更新签名不对，已丢弃"); return; }
+            File dir = new File(getContext().getFilesDir(), "bundles/" + version); dir.mkdirs();
+            if (!html.renameTo(new File(dir, "index.html"))) { call.reject("更新文件放不进去"); return; }
+            path = dir.getPath();
         } catch (Exception e) { call.reject("更新核对失败：" + e.getMessage()); return; }
         getContext().getSharedPreferences("CapWebViewSettings", android.content.Context.MODE_PRIVATE)
             .edit().putString("serverBasePath", path).apply();

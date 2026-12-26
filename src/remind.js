@@ -10,28 +10,28 @@ const leadText = n => n % 10080 === 0 && n ? `${n / 10080} 周` : n % 1440 === 0
 const remindName = n => n < 0 ? '不提醒' : n === 0 ? '准时' : '提前 ' + leadText(n);
 
 /* 纯计算：返回 [{ at: 时间戳, title, body, type }]，按时间排好 */
-function buildReminders(nowMs, days) {
+function buildReminders(nowMs, days, sent) {
   agendaInit(); days = days || REMIND_DAYS; const list = [], d0 = ymd(new Date(nowMs));
   const stamp = (d, m) => { const x = parse(d); x.setHours(0, m, 0, 0); return x.getTime(); }; // 按本地时钟算，夏令时切换也对
-  const push = (d, m, lead, title, body, type, level) => {
-    const start = stamp(d, m); let at = stamp(d, m - lead); if (start <= nowMs) return;
-    if (at <= nowMs) { at = start; lead = 0; } // 已经过了提前量：改为准时提醒，不能不响
-    list.push({ at, title: title || '日程', body: body(lead), type, level: level != null ? level : levelOf(type) });
+  const push = (d, m, lead, title, body, type, level, key) => {
+    const start = stamp(d, m); let at = stamp(d, m - lead); if (start <= nowMs) return; key = key + '|' + d;
+    if (at <= nowMs) { if (sent && sent.has(key + '|' + at)) return; at = start; lead = 0; } // 已经过了提前量：改为准时提醒，不能不响
+    list.push({ at, title: title || '日程', body: body(lead), type, level: level != null ? level : levelOf(type), key });
   };
-  const longest = Math.min(60, Math.ceil(Math.max(0, ...S.agenda.map(e => +e.remind || 0)) / 1440));
-  for (let k = 0; k <= days + longest; k++) {
+  const longest = Math.min(400, Math.ceil(Math.max(0, ...S.agenda.map(e => +e.remind || 0)) / 1440));
+  for (let k = -1; k <= days + longest; k++) { // 从昨天算起：过了零点的“上床”属于昨天那条时间线
     const d = addDays(d0, k);
     S.agenda.forEach(ev => {
       if (ev.remind == null || ev.remind < 0 || !occurs(ev, d) || (ev.dateEnd && d !== ev.date)) return;
       const body = lead => ev.time ? [ev.time, ev.note, lead ? leadText(lead) + '后开始' : ''].filter(Boolean).join('，')
         : [(lead >= 1440 ? shortDate(d) : '今天') + (ev.kind === 'deadline' ? '截止' : ''), (ev.note || '').replace(/，?截止$/, '')].filter(Boolean).join('，');
-      push(d, ev.time ? mins(ev.time) : 480, +ev.remind, ev.title, body, ev.kind || 'event', ev.level);
+      push(d, ev.time ? mins(ev.time) : 480, +ev.remind, ev.title, body, ev.kind || 'event', ev.level, ev.id);
     });
     if (k > days) continue;
     dayTimeline(d).items.filter(x => x.base).forEach(x => {
       const def = BASE_REMIND[x.id], on = def && S.settings.reminders[def[0]] !== false; const lead = x.remind >= 0 ? x.remind : on && !x.muted ? 0 : -1; if (lead < 0) return;
       if (x.id === 'train' && d === d0 && !isTrainType(typeOf(d))) return; // 今天是休息日
-      push(d, x.t, lead, x.edited || !def ? x.tt : def[1], () => (x.edited || !def ? x.td || '' : def[2]), def ? def[0] : 'plan', x.level);
+      push(d, x.t, lead, x.edited || !def ? x.tt : def[1], () => (x.edited || !def ? x.td || '' : def[2]), def ? def[0] : 'plan', x.level, 'b:' + x.id);
     });
   }
   list.sort((a, b) => a.at - b.at); const seen = new Set(), until = stamp(addDays(d0, days + 1), 0);
@@ -39,19 +39,24 @@ function buildReminders(nowMs, days) {
 }
 let remindJob = Promise.resolve();
 /* 排队执行：连着改几次时不会互相踩 */
-function scheduleAgenda() { remindJob = remindJob.then(doSchedule).catch(e => { try { Errs.add('提醒没有排上：' + (e && e.message)); } catch (x) {} }); return remindJob; }
+let remindWait = null;
+function scheduleAgenda() { return remindWait || (remindWait = new Promise(r => setTimeout(() => { remindWait = null; r(runSchedule()); }, 250))); }
+function runSchedule() { remindJob = remindJob.then(doSchedule).catch(e => { try { Errs.add('提醒没有排上：' + (e && e.message)); } catch (x) {} }); return remindJob; }
 const localIso = ts => { const d = new Date(ts); return `${ymd(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
 async function doSchedule() {
   const nat = N.P('Reminders'), ln = N.P('LocalNotifications'); if (!nat || !ln) return;
-  const now = Date.now(), list = buildReminders(now); if (list.length && !(await N.permission())) return;
+  const lg = await nat.log().catch(() => ({ list: [] })), sent = new Set(lg.list.filter(x => x.real && x.key).map(x => x.key + '|' + x.at)); // 已经响过的提前提醒，不再补一条准时的
+  const now = Date.now(), list = buildReminders(now, REMIND_DAYS, sent); S.remindTz = new Date().getTimezoneOffset(); S.agendaDay = today();
+  const first = !S.askedNotify; if (list.length && first) { S.askedNotify = 1; Store.put(S); await N.permission(); } // 只在第一次申请；之后由“权限”里进系统设置
   if (!S.remindNative) { // 0.4.0 以前交给通知插件的，全部撤掉，免得响两次
     const old = new Set([1, 2, 3, 4, ...(S.agendaNids || [])]); try { ((await ln.getPending()).notifications || []).forEach(n => old.add(n.id)); } catch (e) {}
     await ln.cancel({ notifications: [...old].map(id => ({ id })) }).catch(() => {}); delete S.agendaNids; S.remindNative = 1;
   }
-  if (list.length) list.push({ at: now + (REMIND_DAYS + 1) * 864e5, title: '提醒即将中断', body: '已超过 30 天未打开 Fortis，打开一次即可恢复提醒。', type: 'app', level: 1 });
+  if (list.length) list.push({ at: now + (REMIND_DAYS + 1) * 864e5, title: '提醒即将中断', body: '已超过 30 天未打开 Fortis，打开一次即可恢复提醒。', type: 'app', level: 1, key: 'app' });
+  const used = new Set(), idOf = k => { let h = 2166136261; for (const c of k) h = Math.imul(h ^ c.codePointAt(0), 16777619); h = 2000 + ((h >>> 0) % 1000000000); while (used.has(h)) h++; used.add(h); return h; }; // 同一件事编号不变，新的不会盖掉没看的旧通知
   // 交给外壳的是当地时间，换时区后外壳自己重算；开机、更新应用后也由外壳重排
-  await nat.setAll({ list: list.map((n, i) => ({ id: 2000 + i, local: localIso(n.at), title: n.title, body: n.body, level: n.level, type: n.type })) });
-  S.remindTz = new Date().getTimezoneOffset(); S.agendaDay = today(); Store.put(S);
+  await nat.setAll({ list: list.map(n => ({ id: idOf(n.key + '|' + n.at), key: n.key, local: localIso(n.at), title: n.title, body: n.body, level: n.level, type: n.type })) });
+  Store.put(S);
 }
 /* 换了时区或换了一天，重新排 */
 function remindStale() { return S.agendaDay !== today() || S.remindTz !== new Date().getTimezoneOffset(); }

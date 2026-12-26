@@ -19,6 +19,11 @@ import java.util.Locale;
 /** 强提醒：锁屏上全屏显示。铃声由通知发出，这里只负责显示和操作。 */
 public class AlarmActivity extends Activity {
     private static final int NAVY = 0xff1f3b52;
+    private static java.lang.ref.WeakReference<AlarmActivity> shown = new java.lang.ref.WeakReference<>(null);
+    private int id;
+
+    /** 从通知上停止、或三分钟后转静默时，把全屏页一起关掉，屏幕才能熄灭。 */
+    static void close(int id) { AlarmActivity a = shown.get(); if (a != null && a.id == id) a.runOnUiThread(a::finish); }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -41,7 +46,7 @@ public class AlarmActivity extends Activity {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(h)); p.topMargin = dp(12); b.setLayoutParams(p); return b;
     }
     private void draw(Intent i) {
-        int id = i.getIntExtra("id", 0); String title = i.getStringExtra("title"), body = i.getStringExtra("body");
+        id = i.getIntExtra("id", 0); shown = new java.lang.ref.WeakReference<>(this); String title = i.getStringExtra("title"), body = i.getStringExtra("body");
         LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); v.setBackgroundColor(NAVY); v.setPadding(dp(28), dp(88), dp(28), dp(52));
         v.addView(text("强提醒", 15, 0xffb9ccdb, false));
         TextView t = text(title, 34, Color.WHITE, true); t.setPadding(0, dp(12), 0, 0); t.setMaxLines(4); v.addView(t);

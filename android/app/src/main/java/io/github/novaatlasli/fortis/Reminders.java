@@ -47,6 +47,7 @@ final class Reminders {
     /** 整份替换日程类（编号 2000 起），计时类不动。 */
     static void setAll(Context c, JSONArray list) throws JSONException {
         synchronized (LOCK) {
+            arm(c, true); // 被系统强行停止期间错过的，先补发或记为未送达，再换新清单
             JSONArray out = new JSONArray(), old = read(c, "items");
             for (int i = 0; i < old.length(); i++) if (old.getJSONObject(i).optInt("id") < 2000) out.put(old.getJSONObject(i));
             for (int i = 0; i < list.length(); i++) out.put(list.getJSONObject(i));
@@ -58,7 +59,7 @@ final class Reminders {
     }
     static void remove(Context c, int id) {
         synchronized (LOCK) { save(c, without(read(c, "items"), id)); }
-        manager(c).cancel(id);
+        stop(c, id, null, null);
     }
     private static JSONArray without(JSONArray a, int id) { JSONArray out = new JSONArray(); for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && o.optInt("id") != id) out.put(o); } return out; }
     private static void save(Context c, JSONArray items) { prefs(c).edit().putString("items", items.toString()).commit(); arm(c, false); }
@@ -132,6 +133,7 @@ final class Reminders {
     static void stop(Context c, int id, String title, String body) {
         ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(action(c, HUSH, id, title, body));
         manager(c).cancel(id);
+        AlarmActivity.close(id);
     }
     static void snooze(Context c, int id, String title, String body) {
         stop(c, id, title, body);
@@ -141,7 +143,7 @@ final class Reminders {
     private static void log(Context c, JSONObject o, long real) {
         try {
             JSONArray a = read(c, "log"), out = new JSONArray();
-            out.put(new JSONObject().put("title", o.optString("title")).put("type", o.optString("type")).put("level", o.optInt("level", NORMAL)).put("at", when(o)).put("real", real));
+            out.put(new JSONObject().put("title", o.optString("title")).put("key", o.optString("key")).put("type", o.optString("type")).put("level", o.optInt("level", NORMAL)).put("at", when(o)).put("real", real));
             for (int i = 0; i < Math.min(LOG_MAX - 1, a.length()); i++) out.put(a.get(i));
             prefs(c).edit().putString("log", out.toString()).commit();
         } catch (JSONException ignored) { }

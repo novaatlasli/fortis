@@ -32,7 +32,7 @@ const PK = {
 function pkSet(f, v) {
   const inp = f.querySelector('input[type=hidden]'); if (inp.value === v) return; inp.value = v;
   f.querySelector('.pkb b').textContent = PK.text(f.dataset.t, v, { none: f.dataset.none });
-  inp.dispatchEvent(new Event('input', { bubbles: true })); clearTimeout(f._t); f._t = setTimeout(() => inp.dispatchEvent(new Event('change', { bubbles: true })), 350);
+  inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
 }
 function pkClose(f) { f.classList.remove('open'); f.querySelector('.pkx').hidden = true; f.querySelector('.pkx').innerHTML = ''; f.querySelector('.pkb').setAttribute('aria-expanded', 'false'); }
 function pkOpen(f) {
@@ -102,8 +102,10 @@ function toastUndo(msg, fn) {
 const copyText = t => navigator.clipboard.writeText(t).then(() => toast('已复制'), () => toast('复制失败'));
 const PRESS = {
   ev(id) {
-    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const old = JSON.stringify(S.agenda);
-    const undo = () => { S.agenda = JSON.parse(old); agChanged(); }; const go = msg => { agChanged(); toastUndo(msg, undo); };
+    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const old = JSON.stringify(ev), at = S.agenda.indexOf(ev);
+    const undo = () => { const o = JSON.parse(old), i = S.agenda.findIndex(x => x.id === id); if (i >= 0) S.agenda[i] = o; else S.agenda.splice(at, 0, o); agChanged(); }; // 只还原这一条
+    
+    const go = msg => { agChanged(); toastUndo(msg, undo); };
     return [['编辑', 'edit', () => document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click()],
       once && ev.time && ['推迟 1 小时', 'later', () => { const t = mins(ev.time) + 60; if (ev.end) ev.end = fmt(mins(ev.end) + 60); ev.time = fmt(t); if (t >= 1440) ev.date = addDays(ev.date, 1); go(`已推迟到 ${ev.time}`); }],
       once && ['移到明天', 'arrow', () => { const n = addDays(ev.date < today() ? today() : ev.date, 1); if (ev.dateEnd) ev.dateEnd = addDays(ev.dateEnd, diffDays(ev.date, n)); ev.date = n; go(`已移到 ${shortDate(n)}`); }],
