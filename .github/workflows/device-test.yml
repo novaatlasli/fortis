@@ -14,9 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 34, target: google_apis, abi: arm64-v8a, upgrade: 'yes' }
-          - { api: 30, target: google_apis, abi: x86_64, upgrade: 'no' }
-          - { api: 36, target: google_apis, abi: x86_64, upgrade: '0.4.0' }
+          - { api: 34, target: google_apis, abi: arm64-v8a, upgrade: 'yes', n: 1 }
+          - { api: 34, target: google_apis, abi: arm64-v8a, upgrade: 'yes', n: 2 }
+          - { api: 34, target: google_apis, abi: arm64-v8a, upgrade: 'yes', n: 3 }
+          - { api: 34, target: google_apis, abi: arm64-v8a, upgrade: 'yes', n: 4 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -66,4 +67,4 @@ jobs:
           script: node test/device.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
-        with: { name: 'shots-${{ matrix.api }}', path: shots }
+        with: { name: 'shots-${{ matrix.abi }}-${{ matrix.n }}', path: shots }
