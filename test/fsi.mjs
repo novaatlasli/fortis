@@ -32,9 +32,14 @@ const tapUi = async (re, long) => { for (let i = 0; i < 12; i++) { const p = fin
 
 
 adb('wait-for-device'); soft(() => adb('root')); await sleep(3000); adb('wait-for-device'); adb('install', '-g', 'new.apk'); await start();
-const logs = t => { const x = soft(() => sh('dumpsys activity service com.android.systemui/.SystemUIService')); console.log(`#### ${t}\n` + x.split('\n').filter(l => /FSI|full.?screen.?intent|\|950\|/i.test(l)).slice(-25).map(l => l.slice(0, 260)).join('\n')); console.log(soft(() => sh('dumpsys power | grep -E "mWakefulness=|mStayOn"')), soft(() => sh('dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|AlarmActivity" | head -4')), soft(() => sh('dumpsys window | grep -E "mDreamingLockscreen|isKeyguardShowing|mShowingLockscreen" | head -3')), soft(() => sh('settings get global zen_mode'))); };
-const go = async (t, prep) => { prep(); await sleep(2500); await js("N.P('Reminders').put({ id: 950, at: Date.now() + 10000, title: '强提醒测试', body: '正文', level: 2, type: 'event' }).then(() => 1)"); await sleep(22000); shot(t); logs(t); await js("N.P('Reminders').cancel({ id: 950 }).then(() => 1)"); sh('input keyevent KEYCODE_WAKEUP'); soft(() => sh('wm dismiss-keyguard')); await sleep(2000); };
-console.log(sh(`cmd appops get ${PKG} USE_FULL_SCREEN_INTENT`), JSON.stringify(await js("N.P('Reminders').canFullScreen()")));
-await go('sleep', () => sh('input keyevent KEYCODE_SLEEP'));
-soft(() => sh('locksettings set-pin 1234')); await go('pin', () => sh('input keyevent KEYCODE_SLEEP')); soft(() => sh('locksettings clear --old 1234'));
-await go('awake-home', () => sh('input keyevent KEYCODE_HOME'));
+
+const put = (id, t, level, ms) => js(`N.P('Reminders').put({ id: ${id}, at: Date.now() + ${ms}, title: '${t}', body: '正文', level: ${level}, type: 'event' }).then(() => 1)`);
+for (const [t, old] of [['A', 1], ['G', 1], ['S', 1], ['A', 3], ['G', 3], ['S', 3], ['A', 0]]) {
+  for (let i = 0; i < old; i++) await put(951 + i, '普通' + i, 1, 500); await sleep(6000);
+  sh('input keyevent KEYCODE_SLEEP'); await sleep(2000); await put(950, t + '强', 2, 9000); await sleep(17000);
+  const up = /AlarmActivity/.test(soft(() => sh('dumpsys activity activities | grep topResumed')));
+  const rec = soft(() => sh('dumpsys notification --noredact')).split('NotificationRecord(').filter(x => /id=950/.test(x.slice(0, 200)))[0] || '';
+  console.log(`#### ${t} 已有${old}条 全屏=${up}`, soft(() => sh('dumpsys power | grep mWakefulness=')), (rec.match(/flags=\S+/) || [''])[0], (rec.match(/groupKey=[^\n]*/) || [''])[0], (rec.match(/overrideGroupKey[^\n]*/i) || [''])[0]);
+  for (let i = 950; i < 955; i++) await js(`N.P('Reminders').cancel({ id: ${i} }).then(() => 1)`); sh('input keyevent KEYCODE_WAKEUP'); soft(() => sh('wm dismiss-keyguard')); await sleep(2500);
+}
+process.exit(0);

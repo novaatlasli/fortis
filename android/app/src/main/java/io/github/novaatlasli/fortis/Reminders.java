@@ -116,6 +116,8 @@ final class Reminders {
             .setSmallIcon(R.drawable.ic_stat_fortis).setColor(0xff1f3b52).setContentTitle(title).setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(open(c)).setAutoCancel(true).setWhen(at).setShowWhen(true)
             .setPriority(level == QUIET || !alert ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH);
+        if (level == STRONG && alert && title.contains("G")) b.setGroup("strong-" + id).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL);
+        if (level == STRONG && alert && title.contains("S")) b.setGroup("strong-" + id).setGroupSummary(true);
         if (level == STRONG && alert) {
             Intent full = new Intent(c, AlarmActivity.class).putExtra("id", id).putExtra("title", title).putExtra("body", body).putExtra("at", at).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
             b.setCategory(NotificationCompat.CATEGORY_ALARM).setAutoCancel(false).setOngoing(true)
