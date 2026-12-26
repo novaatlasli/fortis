@@ -41,6 +41,8 @@ const N = (() => {
     const [h, m] = t.split(':').map(Number);
     return f.setAlarm({ hour: h, minute: m, label: 'Fortis 起床', daily: true, skipUi: true });
   }
+  let barKey = '';
+  function bars(top, bottom, dark) { const f = P('FortisNative'), k = top + bottom + dark; if (f && k !== barKey) { barKey = k; f.setBars({ top, bottom, dark }).catch(() => {}); } }
   function widget(info) { const f = P('FortisNative'); if (f) f.updateWidget(info).catch(() => {}); }
   function buzz(ms) { const h = P('Haptics'); if (h) h.vibrate({ duration: ms || 400 }).catch(() => {}); else try { navigator.vibrate && navigator.vibrate(ms || 400); } catch (e) {} }
 
@@ -83,5 +85,5 @@ const N = (() => {
 
   /* 导出的备份没有加密，分享完下次打开就清掉 */
   function cleanShare() { const fs = P('Filesystem'); if (fs) fs.rmdir({ path: 'share', directory: 'CACHE', recursive: true }).catch(() => {}); }
-  return { cleanShare, P, isNative, restore, persist, scrubLegacy, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
+  return { bars, cleanShare, P, isNative, restore, persist, scrubLegacy, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
 })();

@@ -243,6 +243,7 @@ function applyTheme() {
   r.setProperty('--sun', b.sun); r.setProperty('--accent', b.dark ? b.sun : '#ff7a2f');
   document.body.classList.toggle('dark', b.dark);
   const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = b.sky[0];
+  N.bars(b.sky[0], b.sky[2], !!b.dark);
   return b;
 }
 

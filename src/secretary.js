@@ -136,7 +136,7 @@ function foodCard(s) {
       <div><b>${(w / 1000).toFixed(w % 100 ? 2 : 1)}</b><small>升水 / ${(wg / 1000).toFixed(1)}</small><div class="meter"><i style="width:${Math.min(100, w / wg * 100)}%"></i></div></div>
     </div>
     <div class="row" style="margin-top:10px"><button class="btn water" data-act="waterAdd" data-ml="250" data-hold="water">喝水 +250 ml<small>长按选量</small></button><button class="btn ghost small" data-act="waterMenu">…</button></div>
-    <div class="say" style="margin-top:12px"><input id="foodIn" type="text" enterkeyhint="done" placeholder="吃了什么：油炸大牛排，一碗米饭">${micBtn('foodIn', 'foodParse')}<button class="btn go small" data-act="foodParse">估算</button></div>
+    <div class="say" style="margin-top:12px"><input id="foodIn" type="text" enterkeyhint="done" placeholder="输入食物和份量">${micBtn('foodIn', 'foodParse')}<button class="btn go small" data-act="foodParse">估算</button></div>
     <div class="quick">${QUICK_FOOD.map(([n], j) => `<button class="chip" data-act="foodQuick" data-j="${j}">${n}</button>`).join('')}</div>
     ${meals.length ? meals.map(m => `<div class="meal-log"><span class="k">${MEAL_NAME[m]}</span><div>${food.filter(f => f.meal === m).map(f => `<div class="fi" data-act="foodEdit" data-press="food" data-id="${f.id}"><span>${esc(f.name)}${f.g ? `<small> ${f.g} g</small>` : ''}</span><span class="muted">${f.kcal} 千卡 · ${f.p} g</span></div>`).join('')}</div></div>`).join('')
       : '<p class="muted" style="margin-top:8px">说或写吃了什么，会按食材、做法、份量估算热量和蛋白质，估完可以改。</p>'}

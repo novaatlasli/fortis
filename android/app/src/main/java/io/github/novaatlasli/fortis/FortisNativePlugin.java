@@ -181,6 +181,23 @@ public class FortisNativePlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** 状态栏和手势条的底色跟着页面走，不留白条。 */
+    @PluginMethod
+    public void setBars(PluginCall call) {
+        String top = call.getString("top", "#ffffff"), bottom = call.getString("bottom", "#ffffff");
+        boolean dark = call.getBoolean("dark", false);
+        getActivity().runOnUiThread(() -> {
+            try {
+                android.view.View v = (android.view.View) getBridge().getWebView().getParent();
+                v.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] { android.graphics.Color.parseColor(top), android.graphics.Color.parseColor(top), android.graphics.Color.parseColor(bottom), android.graphics.Color.parseColor(bottom) }));
+                androidx.core.view.WindowInsetsControllerCompat w = androidx.core.view.WindowCompat.getInsetsController(getActivity().getWindow(), v);
+                w.setAppearanceLightStatusBars(!dark); w.setAppearanceLightNavigationBars(!dark);
+            } catch (RuntimeException ignored) { }
+        });
+        call.resolve();
+    }
+
     /* ---------- 诊断 ---------- */
 
     @PluginMethod
