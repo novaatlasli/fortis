@@ -5,6 +5,7 @@ const PKG = 'io.github.novaatlasli.fortis', DB = `/data/data/${PKG}/databases/fo
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64e6, timeout: 180000 }).trim();
 const sh = c => adb('shell', c), sleep = ms => new Promise(r => setTimeout(r, ms));
 const soft = f => { try { return f(); } catch (e) { return ''; } };
+const exits = () => console.log('退出原因：', soft(() => sh(`dumpsys activity exit-info ${PKG} | grep -E 'timestamp|reason|description|importance|status' | head -24`)), '\n系统记录：', soft(() => sh(`logcat -d -b events | grep -E 'am_kill|am_proc_died|am_proc_start|am_anr|am_crash|am_wtf|package_(added|replaced)' | grep -iE 'fortis|webview|trichrome' | tail -20`)), soft(() => sh(`logcat -d | grep -iE 'force stopping|Killing.*(fortis|webview)|lowmemorykiller|ndk_translation|Fatal signal|has died' | tail -15`)));
 let fails = 0; const ok = (c, name, extra) => { console.log(`${c ? '通过' : '失败'}  ${name}${c || extra === undefined ? '' : '  ' + JSON.stringify(extra)}`); if (!c) fails++; };
 let ws = null, seq = 0; const wait = new Map();
 async function attach() {
@@ -17,11 +18,11 @@ async function attach() {
         if (await js("!!document.querySelector('.nav button')")) return; ws.close(); }
     } catch (e) {} await sleep(1000);
   }
-  shot('attach-failed'); console.log(soft(() => sh('logcat -d -t 200 *:E')).slice(-6000)); throw new Error('连不上应用');
+  shot('attach-failed'); exits(); console.log(soft(() => sh('logcat -d -t 200 *:E')).slice(-6000)); throw new Error('连不上应用');
 }
 function js(expr) {
   const id = ++seq; ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(async () => (${expr}))()`, awaitPromise: true, returnByValue: true, userGesture: true } }));
-  return new Promise((r, j) => { const t = setTimeout(() => { shot('timeout'); console.log('连接状态', ws.readyState, '进程', soft(() => sh(`pidof ${PKG}`)), '\n崩溃记录：', soft(() => sh('logcat -d -b crash -t 80')).slice(-5000), '\n最近日志：', soft(() => sh('logcat -d -t 400 | grep -iE "fortis|chromium|cr_|capacitor|ActivityManager|lowmemory"')).slice(-7000)); j(new Error('超时：' + expr.slice(0, 80))); }, 170000); wait.set(id, d => { clearTimeout(t); d.exceptionDetails ? j(new Error(d.exceptionDetails.exception?.description || '脚本错误')) : r(d.result?.value); }); });
+  return new Promise((r, j) => { const t = setTimeout(() => { shot('timeout'); exits(); console.log('连接状态', ws.readyState, '进程', soft(() => sh(`pidof ${PKG}`)), '\n崩溃记录：', soft(() => sh('logcat -d -b crash -t 80')).slice(-5000), '\n最近日志：', soft(() => sh('logcat -d -t 400 | grep -iE "fortis|chromium|cr_|capacitor|ActivityManager|lowmemory"')).slice(-7000)); j(new Error('超时：' + expr.slice(0, 80))); }, 170000); wait.set(id, d => { clearTimeout(t); d.exceptionDetails ? j(new Error(d.exceptionDetails.exception?.description || '脚本错误')) : r(d.result?.value); }); });
 }
 const start = async () => { sh(`am start -W -n ${PKG}/.MainActivity`); await attach(); await sleep(2500); };
 const stop = () => { soft(() => ws.close()); sh(`am force-stop ${PKG}`); };
@@ -66,7 +67,7 @@ stop(); sh(`rm -f ${DB} ${DB}-wal ${DB}-shm`); await start(); ok(/^fortis-/.test
 // 通知
 await js("(V.tab = 'plan', V.planSub = 'set', render(), 1)"); await sleep(1500); await js("(document.querySelector('[data-act=notifyTest]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('diag');
 const n0 = Date.now(); await js("(document.querySelector('[data-act=notifyTest]').click(), 1)"); sh('input keyevent KEYCODE_HOME'); let got = 0;
-for (let i = 0; i < 60 && !got; i++) { await sleep(2000); if (soft(() => sh('dumpsys notification --noredact')).includes('Fortis 测试通知')) got = Date.now() - n0; } if (!got) console.log('没到：', soft(() => sh(`dumpsys alarm | grep -A4 ${PKG} | head -60`)), soft(() => sh(`dumpsys activity broadcasts | grep -iE 'fortis|pending|cold' | head -30`)));
+for (let i = 0; i < 60 && !got; i++) { await sleep(2000); if (soft(() => sh('dumpsys notification --noredact')).includes('Fortis 测试通知')) got = Date.now() - n0; } if (!got) exits(), console.log('没到：', soft(() => sh(`dumpsys alarm | grep -A4 ${PKG} | head -60`)), soft(() => sh(`dumpsys activity broadcasts | grep -iE 'fortis|pending|cold' | head -30`)));
 ok(got > 0 && got < 75000, `通知准时到达（${Math.round(got / 1000)} 秒）`, got); soft(() => sh('cmd statusbar expand-notifications')); await sleep(1500); shot('notify'); soft(() => sh('cmd statusbar collapse')); await start();
 
 // 提醒：强提醒、换时区、记录
