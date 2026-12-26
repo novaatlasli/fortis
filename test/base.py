@@ -30,12 +30,14 @@ class Phone:
         c = self.con.execute(a['sql'], a.get('args') or []); n = [d[0] for d in c.description]; return {'rows': [dict(zip(n, r)) for r in c.fetchall()]}
     def FortisNative_secretSet(self, a): self.secrets[a['key']] = a['value']
     def FortisNative_secretGet(self, a): return {'value': self.secrets.get(a['key'], '')}
-    def FortisNative_diag(self, a): return {'phone': 'samsung SM-G9910', 'android': '14', 'sdk': 34, 'shell': '0.4.0', 'build': 50, 'webview': '140.0', 'ramGb': 7.3, 'freeGb': 60.2, 'notify': True, 'exact': True, 'battery': False}
+    def FortisNative_diag(self, a): return {'phone': 'samsung SM-G9910', 'android': '14', 'sdk': 34, 'shell': '0.4.1', 'build': 50, 'webview': '140.0', 'ramGb': 7.3, 'freeGb': 60.2, 'notify': True, 'exact': True, 'battery': False}
     def Preferences_get(self, a): return {'value': self.prefs.get(a['key'])}
     def Preferences_set(self, a): self.prefs[a['key']] = a['value']
     def LocalNotifications_checkPermissions(self, a): return {'display': 'granted'}
-    def LocalNotifications_schedule(self, a): self.notes += a['notifications']
-    def App_getInfo(self, a): return {'version': '0.4.0'}
+    def Reminders_put(self, a): self.notes.append(a)
+    def Reminders_setAll(self, a): self.sched = a['list']
+    def Reminders_log(self, a): return {'list': []}
+    def App_getInfo(self, a): return {'version': '0.4.1'}
     def Filesystem_stat(self, a): raise Exception('没有文件')
 
 class GitHub:
@@ -52,7 +54,7 @@ class GitHub:
         kids = [p for p in self.files if p.startswith(path + '/')]
         return route.fulfill(status=200, body=json.dumps({'entries': [{'path': p} for p in kids]})) if kids else route.fulfill(status=404, body='{}')
 
-INIT = """(() => { const P = {}; for (const p of ['FortisDb','FortisNative','Preferences','LocalNotifications','App','Filesystem','Speech','Haptics','Share'])
+INIT = """(() => { const P = {}; for (const p of ['FortisDb','FortisNative','Preferences','LocalNotifications','App','Reminders','Filesystem','Speech','Haptics','Share'])
   P[p] = new Proxy({}, { get: (t, m) => m === 'addListener' ? () => ({ remove() {} }) : async a => { const r = await window.__call(p, m, a || {}); if (r.err) throw new Error(r.err); return r.ok; } });
   window.Capacitor = { isNativePlatform: () => true, Plugins: P }; })();"""
 n = 0

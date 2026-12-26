@@ -86,7 +86,7 @@ with sync_playwright() as p:
     r = B({'evening': {'hidden': True}}); ok('22:30睡前拉伸' not in r, '隐藏的计划项不响', r)
     r = B({'train': {'remind': 0}}); ok(len([x for x in r if x.startswith('16:30')]) == 2, '同一时刻不重复响', r)
     r = B({'bed': {'remind': -1}}); ok(not any('床' in x for x in r), '单独关掉某一项', r)
-    ok(g.evaluate("() => { modal = null; openAgendaCard([{title:'开会',date:today(),time:'20:00',end:'',repeat:'once',days:[],remind:19,note:''}]); return document.querySelector('[data-f=remind]').selectedOptions[0].textContent }") == '提前 19 分钟', '确认卡显示实际提前量')
+    ok(g.evaluate("() => { modal = null; openAgendaCard([{title:'开会',date:today(),time:'20:00',end:'',repeat:'once',days:[],remind:19,note:''}]); return document.querySelector('.pkf[data-t=remind] .pkb b').textContent }") == '提前 19 分钟', '确认卡显示实际提前量')
     W = lambda t: g.evaluate("t => { const r = estimateMeal(t); return [r.water, r.items.map(x => x.name).join('，')] }", t)
     ok(W('喝了500毫升水和一杯美式') == [500, '美式'], '水计入饮水，不进饮食', W('喝了500毫升水和一杯美式')); ok(W('两杯水，半瓶矿泉水')[0] == 750, '杯和瓶', W('两杯水，半瓶矿泉水')); ok(W('水煮鱼和水果')[0] == 0, '水煮鱼不算水', W('水煮鱼和水果'))
     g.evaluate("modal = null; drawModal(); V.tab = 'today'; S.logs = {}; render()"); g.fill('#foodIn', '喝了两杯水和一杯牛奶'); g.click('[data-act=foodParse]'); g.click('[data-act=fSave]'); ok(g.evaluate("[S.logs[today()].water, S.logs[today()].food.length].join()") == '500,1', '一句话同时记饮水和饮食', g.evaluate("JSON.stringify(S.logs[today()])"))

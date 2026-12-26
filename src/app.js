@@ -1,5 +1,5 @@
 // Fortis app
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.4.1';
 const KEY = 'fortis.v1';
 
 /* ---------- 存储 ---------- */
@@ -266,11 +266,13 @@ function viewDate() { return V.date || today(); }
 /* ---------- 渲染 ---------- */
 function render() {
   const b = applyTheme();
-  if (V.mode) { $('#main').innerHTML = renderMode(b); $('#nav').style.display = 'none'; return; }
+  if (V.mode) { $('#main').innerHTML = renderMode(b); $('#nav').style.display = 'none'; fabDraw(); return; }
   $('#nav').style.display = '';
   const pages = { today: pageToday, agenda: pageAgenda, train: pageTrain, rec: pageRec, plan: pagePlan };
   $('#main').innerHTML = pages[V.tab](b);
   document.querySelectorAll('.nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === V.tab));
+  const ds = $('.day-strip .on'); if (ds) ds.parentElement.scrollLeft = ds.offsetLeft - 60;
+  fabDraw();
 }
 
 function skyArc() {
@@ -492,7 +494,7 @@ function recWeek() {
       <div class="field"><label>体重（kg）</label><input type="number" step="0.1" inputmode="decimal" data-bindw="weight" value="${w.weight ?? ''}"></div>
       <div class="field"><label>腰围（cm）</label><input type="number" step="0.5" inputmode="decimal" data-bindw="waist" value="${w.waist ?? ''}"></div>
       <h3>这一周的感受</h3>${sc('energy', '精力')}${sc('strength', '力量')}${sc('sleepQ', '睡眠')}${sc('joint', '关节')}
-      <div class="field"><label>本周调整</label></div><textarea data-bindw="note" rows="3" style="width:100%;border:1px solid var(--line);background:var(--sheet2);border-radius:12px;padding:10px" placeholder="比如：体重连续两周降了，每天多吃 200 千卡">${esc(w.note || '')}</textarea>
+      <div class="field"><label>本周调整</label></div><div class="tin sub ml"><textarea class="ta" data-bindw="note" rows="3" placeholder="输入本周调整">${esc(w.note || '')}</textarea>${micBtn()}</div>
     </section>
     <section class="sheet"><h2>调整规则</h2><table class="tbl">
       <tr><td>前 18 周，体重连续 2 周下降</td><td>每天多吃约 200 千卡</td></tr>
@@ -584,16 +586,10 @@ function planSpecial() {
 function planSet() {
   const st = S.settings;
   return `<section class="sheet"><h2>作息</h2><p class="muted">时间线、提醒都按这里算。</p>
-      <div class="field"><label>起床</label><input type="time" data-binds="wake" value="${st.wake}"></div>
-      <div class="field"><label>训练开始</label><input type="time" data-binds="train" value="${st.train}"></div>
-      <div class="field"><label>睡觉</label><input type="time" data-binds="sleep" value="${st.sleep}"></div>
-      <div class="field"><label>计划开始日</label><input type="date" data-binds="start" value="${st.start}"></div></section>
-    <section class="sheet"><h2>提醒</h2><p class="muted">${N.isNative ? '每天到点发通知，锁屏也能收到。' : '装成安卓应用后才会发通知。'}</p>
-      ${[['morning', '早晨激活', st.wake + ' 后 5 分钟'], ['train', '训练时间', st.train], ['stretch', '睡前拉伸', '睡觉前 30 分钟'], ['bed', '上床', st.sleep]].map(([k, n, t]) => `<div class="check"><button class="box ${st.reminders[k] ? 'on' : ''}" data-act="remind" data-k="${k}" aria-pressed="${!!st.reminders[k]}" aria-label="${n}"></button><span class="lab">${n}<small>${t}</small></span></div>`).join('')}
-      <button class="btn ghost small" style="margin-top:8px" data-act="alarmSet">在手机闹钟里设 ${st.wake} 起床闹钟</button>
-      <p class="muted">改了起床时间后再点一次，并把旧闹钟在手机闹钟里删掉。</p>
-      <h3>学习模式</h3><p class="muted">每 ${st.studyMin} 分钟提醒，休息 ${st.breakMin} 分钟。在“学习”页里可以改。</p></section>
+      ${PK.row('time', '起床', 'data-binds="wake"', st.wake)}${PK.row('time', '训练', 'data-binds="train"', st.train)}${PK.row('time', '睡觉', 'data-binds="sleep"', st.sleep)}${PK.row('date', '计划开始日', 'data-binds="start"', st.start)}</section>
+    ${remindSettings()}
     ${voiceSettings()}
+    <section class="sheet"><h2>语音按钮</h2><div class="check"><button class="box ${st.fab === false ? '' : 'on'}" data-act="fabToggle" aria-pressed="${st.fab !== false}" aria-label="悬浮语音按钮"></button><span class="lab">悬浮语音按钮<small>可拖动到左侧或右侧</small></span></div></section>
     ${memorySettings()}
     <section class="sheet"><h2>看看不同时段的样子</h2><div class="row wrap">${BANDS.map(b => `<button class="chip ${S.previewBand === b.id ? 'on' : ''}" data-act="preview" data-b="${b.id}">${b.name}</button>`).join('')}
       <button class="chip ${!S.previewBand ? 'on' : ''}" data-act="preview" data-b="">跟随时间</button></div></section>
@@ -605,6 +601,7 @@ function planSet() {
       <div class="field"><label>加密口令</label><button class="btn ghost small" data-act="passOpen">${Base.hasKey ? '已设置' : '设置'}</button></div>
       <p class="muted">记忆和对话加密后才上传，没有口令就只存在手机里。</p>
       <div class="row wrap"><button class="btn ghost small" data-act="syncNow">现在同步</button><button class="btn ghost small" data-act="syncPull">从云端恢复</button><span class="muted">${Sync.blocked ? '自动同步已暂停：云端有另一台设备的记录，点“现在同步”处理' : S.lastSync ? '上次同步 ' + new Date(S.lastSync).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '还没同步过'}</span></div></section>
+    ${permSettings()}
     ${diagSettings()}
     <section class="sheet"><h2>版本</h2><p class="muted">Fortis ${APP_VERSION}${N.isNative ? '' : '（浏览器预览）'}</p>
       ${N.isNative ? '<div class="row wrap"><button class="btn ghost small" data-act="updateCheck">检查更新</button><button class="btn ghost small" data-act="resetBundle">退回安装包版本</button></div>' : ''}</section>`;
@@ -630,6 +627,7 @@ function openPad(key, ex, k) {
   drawModal();
 }
 function drawModal() {
+  fabDraw();
   let root = $('#modal'); if (!modal) { root.innerHTML = ''; return; }
   if (modal.kind === 'pad') {
     const quick = modal.unit === '秒' ? [15, 20, 30, 45, 60, 90, 120, 150] : [3, 5, 6, 8, 10, 12, 15, 20];
@@ -653,6 +651,8 @@ function drawModal() {
     root.innerHTML = `<div class="overlay" data-act="closeModal"><div class="panel" data-stop>
       <b>导入备份</b><p>备份里有 ${n} 天的记录。导入会替换这台设备上现在的全部记录。</p>
       <div class="row"><button class="btn ghost" style="flex:1" data-act="closeModal">取消</button><button class="btn go" style="flex:2" data-act="doImport">替换并导入</button></div></div></div>`;
+  } else if (remindModals[modal.kind]) { root.innerHTML = remindModals[modal.kind]();
+  } else if (modal.kind === 'voice') { root.innerHTML = voiceHtml();
   } else if (baseModals[modal.kind]) { root.innerHTML = baseModals[modal.kind]();
   } else if (modal.kind === 'agenda') { root.innerHTML = agendaCardHtml();
   } else if (modal.kind === 'base') { root.innerHTML = baseCardHtml();
@@ -735,7 +735,7 @@ document.addEventListener('change', e => {
   else if (el.dataset.bindt) { const d = +el.dataset.day; const t = S.tests[d] || (S.tests[d] = {}); t[el.dataset.bindt] = el.dataset.bindt === 'neckTurn' ? el.value : (el.value === '' ? null : +el.value); save(); }
   else if (el.dataset.binds) {
     if (el.dataset.binds === 'syncToken') { if (/^•+$/.test(el.value)) return; const t = el.value.trim(); S.settings.syncToken = t; Secret.set('syncToken', t).then(ok => { save(); toast(!t ? '令牌已清除' : ok || !N.isNative ? '令牌已保存' : '令牌没能存进手机，重启后要再填一次'); render(); }); return; }
-    if (el.value) { S.settings[el.dataset.binds] = el.value; save(); render(); toast('已保存'); scheduleAgenda(); } }
+    if (el.value) { S.settings[el.dataset.binds] = el.value; save(); if (el.type !== 'hidden') { render(); toast('已保存'); } scheduleAgenda(); } }
   else if (el.id === 'importFile' && el.files[0]) importData(el.files[0]);
 });
 async function exportData() {
@@ -764,19 +764,19 @@ async function boot() {
   $('#nav').innerHTML = `<div class="nav-in">${[['today', '今天', I.sun], ['agenda', '日程', I.cal], ['train', '训练', I.dumb], ['rec', '记录', I.chart], ['plan', '计划', I.map]]
     .map(([k, n, ic]) => `<button data-act="tab" data-tab="${k}">${ic}<span>${n}</span></button>`).join('')}</div>`;
   agendaInit(); if (S.study && S.study.running) V.mode = 'study';
-  render(); voiceInit();
+  render(); voiceInit().then(fabDraw);
   setInterval(() => { studyTick(); guideTick(); followTick(); swTick(); }, 250);
-  setInterval(() => { if (!modal && !V.mode && V.tab === 'today' && !document.activeElement.matches('input,textarea')) render(); else applyTheme(); }, 60000);
+  setInterval(() => { if (!modal && !V.mode && V.tab === 'today' && !typing() && !pressOpen() && !Rec.on) render(); else applyTheme(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !modal && !V.mode) render(); });
   if (N.isNative) {
     const r = await N.bootOk(); if (r && r.rolledBack) toast('上次的更新没能正常启动，已退回之前的版本');
-    scheduleWidget(); setTimeout(scheduleAgenda, 1500);
+    scheduleWidget(); setTimeout(scheduleAgenda, 1500); N.cleanShare();
     setTimeout(() => N.checkUpdate(APP_VERSION, (v, needShell) => toast(needShell ? `有新版本 ${v}，需要先装新的安装包` : `新版本 ${v} 已下载，下次打开生效`)), 4000);
     N.onResume(() => { if (!modal) render(); scheduleWidget(); if (remindStale()) scheduleAgenda(); });
     N.onPause(async () => { await Store.flush(); await DB.dailyBackup(); if (S.settings.syncToken && !Sync.blocked) Sync.now(S).then(syncDone); });
     if (Store.mode !== 'db') toast('数据库没有打开，记录会先临时保存。详情见 设置 → 诊断'); else if (DB.info.recovered) toast(DB.info.recovered === '空库' ? '数据库损坏且没有备份，已重建' : `数据库损坏，已从备份 ${DB.info.recovered} 恢复`);
     Mem.daily().then(() => DB.dailyBackup()).catch(() => {});
-    N.onBack(() => { if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; V.agDate = null; render(); } else if (Date.now() - (window.__lastBack || 0) < 2000) N.exitApp(); else { window.__lastBack = Date.now(); toast('再滑一次退出'); } });
+    N.onBack(() => { if (Rec.on) recEnd('cancel'); else if (pressOpen()) pressOpen().remove(); else if (modal) { modal = null; drawModal(); } else if (V.mode) { document.querySelector('[data-act=modeClose]')?.click(); } else if (V.tab !== 'today' || V.date) { V.tab = 'today'; V.date = null; V.agDate = null; render(); } else if (Date.now() - (window.__lastBack || 0) < 2000) N.exitApp(); else { window.__lastBack = Date.now(); toast('再滑一次退出'); } });
   }
 }
 window.Fortis = { get state() { return S; }, set state(v) { S = migrate(v); save(); render(); }, render, suggest, timeline, typeOf, upgradeReady, version: APP_VERSION };

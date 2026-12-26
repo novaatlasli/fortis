@@ -1,8 +1,6 @@
 // 私人秘书：日程、自然语言解析、饮食打卡、喝水、离线语音、左右滑切换
 /* ---------- 日程数据 ---------- */
 const REPEAT_NAME = { once: '一次', daily: '每天', weekdays: '工作日', weekly: '每周', biweekly: '每两周', monthly: '每月', yearly: '每年' };
-const REMIND_OPTS = [[-1, '不提醒'], [0, '准时'], [5, '提前 5 分钟'], [10, '提前 10 分钟'], [15, '提前 15 分钟'], [30, '提前 30 分钟'], [60, '提前 1 小时']];
-const remindOpts = cur => (REMIND_OPTS.some(x => x[0] === +cur) ? REMIND_OPTS : REMIND_OPTS.concat([[+cur, remindName(+cur)]])).map(([v, n]) => `<option value="${v}" ${+cur === v ? 'selected' : ''}>${n}</option>`).join('');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function agendaInit() {
   S.agenda = S.agenda || []; S.baseEdit = S.baseEdit || {};
@@ -32,7 +30,7 @@ function dayTimeline(s) {
     const e = Object.assign({}, S.baseEdit[it.id] || {}, day[it.id] || {});
     if (e.hidden) return;
     items.push(Object.assign({}, it, { base: true, t: e.t ? toT(e.t, it.t) : it.t, tt: e.tt || it.tt, td: e.td != null && e.td !== '' ? e.td : it.td,
-      edited: !!(S.baseEdit[it.id] || day[it.id]), remind: e.remind != null ? e.remind : -1, muted: e.remind === -1 }));
+      edited: !!(S.baseEdit[it.id] || day[it.id]), remind: e.remind != null ? e.remind : -1, muted: e.remind === -1, level: e.level }));
   });
   S.agenda.filter(ev => occurs(ev, s)).forEach(ev => {
     let t = ev.time ? mins(ev.time) : tl.W + 1; if (ev.time && t < tl.W - 60 && tl.Sl > 1440) t += 1440;
@@ -53,17 +51,17 @@ function pageAgenda() {
     return `<button class="chip ${d === s ? 'on' : ''}" data-act="agDay" data-d="${d}">${lab}<small style="opacity:.7"> ${shortDate(d)}</small></button>`; }).join('');
   const reps = S.agenda.filter(e => e.repeat && e.repeat !== 'once');
   return `<div class="page-title">日程</div>
-    <section class="sheet"><h2>说一句，或写一句</h2>
-      <div class="say"><input id="agIn" type="text" enterkeyhint="done" placeholder="明天10点多有个会，12点和同学吃饭">${micBtn('agIn', 'agParse')}<button class="btn go small" data-act="agParse">识别</button></div>
-      <p class="muted" style="margin-top:6px">能听懂今天、明天、周三、12月20号、下午3点、10点半、到11点、每天、每周一三五、提前10分钟提醒。识别完会先给你看，可以改了再加。</p></section>
+    <section class="sheet"><h2>快速添加</h2>
+      <div class="say"><input id="agIn" type="text" enterkeyhint="done" placeholder="输入日程">${micBtn('agIn', 'agParse')}<button class="btn go small" data-act="agParse">识别</button></div>
+      <p class="muted" style="margin-top:6px">例如：明天下午3点开会，提前20分钟提醒；每周一三五早上7点跑步；周五之前交论文。识别后可修改再保存。</p></section>
     <div class="tabs-sub day-strip">${strip}</div>
     <section class="sheet"><div class="spread"><h2 style="margin:0">${cnDate(s)}</h2><button class="btn ghost small" data-act="agAdd">＋ 添加</button></div>
       <ul class="tl ag">${tl.items.map((it, k) => {
         const cls = k < pos.cur ? 'past' : k === pos.cur ? 'cur' : '';
-        return `<li class="${cls} ${it.ev ? 'mine' : ''}" data-act="${it.ev ? 'agEdit' : 'baseEdit'}" data-id="${it.ev || it.id}"><span class="t">${it.allDay ? '全天' : fmt(it.t)}</span><span class="dot"></span>
+        return `<li class="${cls} ${it.ev ? 'mine' : ''}" data-act="${it.ev ? 'agEdit' : 'baseEdit'}" data-press="${it.ev ? 'ev' : 'base'}" data-id="${it.ev || it.id}"><span class="t">${it.allDay ? '全天' : fmt(it.t)}</span><span class="dot"></span>
           <div><div class="tt">${esc(it.tt)}${it.remind >= 0 ? ' <span class="tag">提醒</span>' : ''}${it.repeat && it.repeat !== 'once' ? ` <span class="tag">${REPEAT_NAME[it.repeat]}</span>` : ''}${it.base && it.edited ? ' <span class="tag">改过</span>' : ''}</div>
           ${it.td ? `<div class="td">${esc(it.td)}</div>` : ''}</div></li>`; }).join('')}</ul>
-      <p class="muted" style="margin-top:8px">点任意一项可以改时间、内容、提醒，或者藏起来。带颜色的是你自己加的。</p></section>
+      <p class="muted" style="margin-top:8px">点按可编辑，长按可推迟、移动或删除。</p></section>
     ${reps.length ? `<section class="sheet"><h2>重复的安排</h2>${reps.map(e => `<div class="check" data-act="agEdit" data-id="${e.id}"><span class="lab">${esc(e.title)}<small>${repeatText(e)} ${e.time || '全天'}${e.remind >= 0 ? '，提醒' : ''}</small></span><span class="muted">›</span></div>`).join('')}</section>` : ''}
     ${hiddenBase()}`;
 }
@@ -71,54 +69,56 @@ function repeatText(e) { return ['weekly', 'biweekly'].includes(e.repeat) ? REPE
 function hiddenBase() {
   const h = Object.keys(S.baseEdit || {}).filter(k => S.baseEdit[k].hidden); if (!h.length) return '';
   const names = { wake: '起床', morning: '早晨激活', breakfast: '早餐', lunch: '午餐', nap: '午睡', presnack: '训练前加餐', train: '训练', dinner: '晚餐', nsnack: '睡前加餐', evening: '睡前拉伸', bed: '上床' };
-  return `<section class="sheet"><h2>藏起来的计划项</h2><div class="row wrap">${h.map(k => `<button class="chip" data-act="baseShow" data-id="${k}">${names[k] || k} 恢复</button>`).join('')}</div></section>`;
+  return `<section class="sheet"><h2>已隐藏的计划项</h2><div class="row wrap">${h.map(k => `<button class="chip" data-act="baseShow" data-id="${k}">${names[k] || k} 恢复</button>`).join('')}</div></section>`;
 }
 
 /* 确认卡 / 编辑卡 */
 function openAgendaCard(rows, mode, id) { modal = { kind: 'agenda', rows, mode: mode || 'new', id }; drawModal(); }
+/* 一条日程的全部字段：编辑卡和语音结果共用 */
+function eventFields(r, k) {
+  const at = f => `data-r="${k}" data-f="${f}"`;
+  return `<div class="tin"><input type="text" ${at('title')} value="${esc(r.title)}" placeholder="标题" aria-label="标题" class="${r.title ? '' : 'need'}">${micBtn()}</div>
+    ${PK.row('date', '日期', at('date'), r.date || today())}${r.dateEnd ? PK.row('date', '至', at('dateEnd'), r.dateEnd) : ''}
+    ${PK.row('time', '开始', at('time'), r.time || '', { none: '全天' })}${r.time ? PK.row('time', '结束', at('end'), r.end || '', { none: '无' }) : ''}
+    ${PK.row('repeat', '重复', at('repeat'), r.repeat + ((r.days || []).length ? ':' + r.days.join('') : ''))}
+    ${PK.row('remind', '提醒', at('remind'), `${r.remind == null ? 10 : r.remind}:${r.level ?? ''}`).replace('class="pkf"', `class="pkf" data-kind="${r.kind || 'event'}"`)}
+    <div class="tin sub"><input type="text" ${at('note')} value="${esc(r.note || '')}" placeholder="地点或备注" aria-label="地点或备注">${micBtn()}</div>`;
+}
+const evOf = r => ({ id: uid(), title: r.title, date: r.date || today(), time: r.time || '', end: r.end || '', repeat: r.repeat, days: r.days || [], remind: +r.remind, note: r.note || '', ...(r.level != null && r.level !== '' ? { level: +r.level } : {}), ...(r.dateEnd ? { dateEnd: r.dateEnd } : {}), ...(r.kind ? { kind: r.kind } : {}) });
+function evSet(r, f, v) {
+  if (f === 'repeat') { const [k, d] = v.split(':'); r.repeat = k; r.days = [...(d || '')].map(Number); }
+  else if (f === 'remind') { const [m, l] = v.split(':'); r.remind = +m; if (l === '' || l == null) delete r.level; else r.level = +l; }
+  else r[f] = v;
+}
 function agendaCardHtml() {
   const M = modal; const rows = M.rows;
-  const rowHtml = (r, k) => `<div class="ag-row">
-    <div class="field"><label>事项</label><input type="text" data-r="${k}" data-f="title" value="${esc(r.title)}" placeholder="要做什么" class="${r.title ? '' : 'need'}"></div>
-    <div class="ag-grid">
-      <label>日期<input type="date" data-r="${k}" data-f="date" value="${r.date}"></label>
-      <label>开始<input type="time" data-r="${k}" data-f="time" value="${r.time}"></label>
-      <label>结束<input type="time" data-r="${k}" data-f="end" value="${r.end}"></label>
-      <label>重复<select data-r="${k}" data-f="repeat">${Object.keys(REPEAT_NAME).map(x => `<option value="${x}" ${r.repeat === x ? 'selected' : ''}>${REPEAT_NAME[x]}</option>`).join('')}</select></label>
-      <label>提醒<select data-r="${k}" data-f="remind">${remindOpts(r.remind)}</select></label>
-    </div>
-    ${['weekly', 'biweekly'].includes(r.repeat) ? `<div class="row wrap" style="margin-top:6px">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${(r.days || []).includes(d) ? 'on' : ''}" data-act="agDayT" data-r="${k}" data-d="${d}">周${'日一二三四五六'[d]}</button>`).join('')}</div>` : ''}
-    <div class="field"><label>备注</label><input type="text" data-r="${k}" data-f="note" value="${esc(r.note || '')}" placeholder="地点、带什么"></div>
-    ${!r.time ? '<p class="muted">没有时间就是全天事项，排在一天最前面。</p>' : ''}
-    ${M.mode === 'new' && rows.length > 1 ? `<button class="btn ghost small" data-act="agRowDel" data-r="${k}">这条不要</button>` : ''}
-  </div>`;
+  const rowHtml = (r, k) => `<div class="ag-row">${eventFields(r, k)}${M.mode === 'new' && rows.length > 1 ? `<button class="btn ghost small" data-act="agRowDel" data-r="${k}">移除</button>` : ''}</div>`;
   const ev = M.mode === 'edit' ? S.agenda.find(e => e.id === M.id) : null;
   return `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop>
-    <div class="spread"><b>${M.mode === 'edit' ? '改这一项' : M.src ? '识别出 ' + rows.length + ' 项，确认一下' : '添加事项'}</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
-    ${M.src ? `<p class="muted">你说的：${esc(M.src)}</p>` : ''}
+    <div class="spread"><b>${M.mode === 'edit' ? '编辑日程' : M.src ? '识别结果' : '新建日程'}</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
+    ${M.src ? `<p class="muted">原话：${esc(M.src)}</p>` : ''}
     ${rows.map(rowHtml).join('')}
-    ${M.mode === 'new' ? '<button class="btn ghost small" data-act="agRowAdd">＋ 再加一条</button>' : ''}
-    ${ev ? `<div class="row wrap" style="margin-top:10px">${ev.repeat !== 'once' ? `<button class="btn ghost small" data-act="agSkip">只删 ${shortDate(agDate())} 这一次</button>` : ''}<button class="btn ghost small warnbtn" data-act="agDel">删除${ev.repeat !== 'once' ? '全部' : ''}</button></div>` : ''}
-    <button class="btn go block" style="margin-top:12px" data-act="agSave">${M.mode === 'edit' ? '保存' : '加到日程'}</button>
+    ${M.mode === 'new' ? '<button class="btn ghost small" data-act="agRowAdd">添加一项</button>' : ''}
+    ${ev ? `<div class="row wrap" style="margin-top:10px">${ev.repeat !== 'once' ? `<button class="btn ghost small" data-act="agSkip">跳过 ${shortDate(agDate())} 这一次</button>` : ''}<button class="btn ghost small warnbtn" data-act="agDel">删除${ev.repeat !== 'once' ? '全部' : ''}</button></div>` : ''}
+    <button class="btn go block" style="margin-top:12px" data-act="agSave">${M.mode === 'edit' ? '保存' : '保存'}</button>
   </div></div>`;
 }
 function baseCardHtml() {
   const M = modal; const r = M.row;
   return `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop>
-    <div class="spread"><b>改计划里的“${esc(M.orig.tt)}”</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
+    <div class="spread"><b>编辑计划：${esc(M.orig.tt)}</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
     <div class="field"><label>名称</label><input type="text" data-bf="tt" value="${esc(r.tt)}"></div>
-    <div class="ag-grid"><label>时间<input type="time" data-bf="t" value="${r.t}"></label>
-      <label>提醒<select data-bf="remind">${remindOpts(r.remind)}</select></label></div>
-    <div class="field"><label>内容</label></div><textarea data-bf="td" rows="3" class="ta">${esc(r.td)}</textarea>
-    <div class="seg2" style="margin-top:10px"><button class="chip ${r.scope === 'day' ? 'on' : ''}" data-act="bScope" data-v="day">只改 ${shortDate(agDate())}</button><button class="chip ${r.scope === 'always' ? 'on' : ''}" data-act="bScope" data-v="always">以后都这样</button></div>
-    <p class="muted">${['train'].includes(M.id) ? '训练时间改“以后都这样”，等于改了设置里的训练时间。' : '“以后都这样”的时间固定下来，不再跟着起床、训练时间自动推算。'}</p>
-    <div class="row wrap" style="margin-top:6px"><button class="btn ghost small" data-act="bHide">藏起来</button>${M.edited ? '<button class="btn ghost small" data-act="bReset">恢复默认</button>' : ''}</div>
+    <div class="ag-row">${PK.row('time', '时间', 'data-bf="t"', r.t)}${PK.row('remind', '提醒', 'data-bf="remind"', `${r.remind}:${r.level ?? ''}`).replace('class="pkf"', `class="pkf" data-kind="${(BASE_REMIND[M.id] || ['plan'])[0]}"`)}</div>
+    <div class="tin sub ml"><textarea data-bf="td" rows="3" class="ta" aria-label="内容">${esc(r.td)}</textarea>${micBtn()}</div>
+    <div class="seg2" style="margin-top:10px"><button class="chip ${r.scope === 'day' ? 'on' : ''}" data-act="bScope" data-v="day">仅 ${shortDate(agDate())}</button><button class="chip ${r.scope === 'always' ? 'on' : ''}" data-act="bScope" data-v="always">每天</button></div>
+    <p class="muted">${['train'].includes(M.id) ? '选“每天”会同时修改设置里的训练时间。' : '选“每天”后时间固定，不再随起床和训练时间推算。'}</p>
+    <div class="row wrap" style="margin-top:6px"><button class="btn ghost small" data-act="bHide">隐藏</button>${M.edited ? '<button class="btn ghost small" data-act="bReset">恢复默认</button>' : ''}</div>
     <button class="btn go block" style="margin-top:12px" data-act="bSave">保存</button>
   </div></div>`;
 }
 function openBaseEdit(id) {
   const s = agDate(); const it = dayTimeline(s).items.find(x => x.id === id); const orig = timeline(s).items.find(x => x.id === id); if (!it || !orig) return;
-  modal = { kind: 'base', id, orig, edited: it.edited, row: { tt: it.tt, td: it.td, t: fmt(it.t), remind: it.remind < 0 && !it.muted && BASE_REMIND[id] && S.settings.reminders[BASE_REMIND[id][0]] !== false ? 0 : it.remind, scope: 'day' } }; drawModal();
+  modal = { kind: 'base', id, orig, edited: it.edited, row: { tt: it.tt, td: it.td, t: fmt(it.t), remind: it.remind < 0 && !it.muted && BASE_REMIND[id] && S.settings.reminders[BASE_REMIND[id][0]] !== false ? 0 : it.remind, level: it.level, scope: 'day' } }; drawModal();
 }
 
 /* ---------- 饮食打卡 ---------- */
@@ -138,7 +138,7 @@ function foodCard(s) {
     <div class="row" style="margin-top:10px"><button class="btn water" data-act="waterAdd" data-ml="250" data-hold="water">喝水 +250 ml<small>长按选量</small></button><button class="btn ghost small" data-act="waterMenu">…</button></div>
     <div class="say" style="margin-top:12px"><input id="foodIn" type="text" enterkeyhint="done" placeholder="吃了什么：油炸大牛排，一碗米饭">${micBtn('foodIn', 'foodParse')}<button class="btn go small" data-act="foodParse">估算</button></div>
     <div class="quick">${QUICK_FOOD.map(([n], j) => `<button class="chip" data-act="foodQuick" data-j="${j}">${n}</button>`).join('')}</div>
-    ${meals.length ? meals.map(m => `<div class="meal-log"><span class="k">${MEAL_NAME[m]}</span><div>${food.filter(f => f.meal === m).map(f => `<div class="fi" data-act="foodEdit" data-id="${f.id}"><span>${esc(f.name)}${f.g ? `<small> ${f.g} g</small>` : ''}</span><span class="muted">${f.kcal} 千卡 · ${f.p} g</span></div>`).join('')}</div></div>`).join('')
+    ${meals.length ? meals.map(m => `<div class="meal-log"><span class="k">${MEAL_NAME[m]}</span><div>${food.filter(f => f.meal === m).map(f => `<div class="fi" data-act="foodEdit" data-press="food" data-id="${f.id}"><span>${esc(f.name)}${f.g ? `<small> ${f.g} g</small>` : ''}</span><span class="muted">${f.kcal} 千卡 · ${f.p} g</span></div>`).join('')}</div></div>`).join('')
       : '<p class="muted" style="margin-top:8px">说或写吃了什么，会按食材、做法、份量估算热量和蛋白质，估完可以改。</p>'}
     ${lg.protein ? `<p class="muted">另有手动加的蛋白质 ${lg.protein} g。<button class="linkbtn" data-act="protReset">清掉</button></p>` : ''}
   </section>`;
@@ -153,28 +153,28 @@ function foodRow(it) { return { name: it.name, g: it.g, kcal: it.kcal, p: it.p, 
 function foodCardHtml() {
   const M = modal; const tot = M.rows.reduce((a, r) => [a[0] + (+r.kcal || 0), a[1] + (+r.p || 0)], [0, 0]);
   return `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop>
-    <div class="spread"><b>${M.edit ? '改这一项' : '估算结果，确认一下'}</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
-    ${M.src ? `<p class="muted">你说的：${esc(M.src)}</p>` : ''}
+    <div class="spread"><b>${M.edit ? '编辑' : '估算结果'}</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
+    ${M.src ? `<p class="muted">原话：${esc(M.src)}</p>` : ''}
     <div class="seg2">${['b', 'l', 'd', 's'].map(m => `<button class="chip ${M.meal === m ? 'on' : ''}" data-act="fMeal" data-m="${m}">${MEAL_NAME[m]}</button>`).join('')}</div>
     ${M.rows.map((r, k) => `<div class="ag-row">
       <div class="field"><label>吃的</label><input type="text" data-fr="${k}" data-f="name" value="${esc(r.name)}"></div>
-      ${r.unknown ? '<p class="muted warn-t">库里没有这个，先自己填个大概；以后接上 Ivy 联网时会帮你估。</p>' : ''}
+      ${r.unknown ? '<p class="muted warn-t">食物库中没有，请填写热量和蛋白质。</p>' : ''}
       <div class="ag-grid three"><label>克数<input type="number" inputmode="numeric" data-fr="${k}" data-f="g" value="${r.g ?? ''}" placeholder="${r.g == null && !r.unknown ? '按份' : ''}"></label>
         <label>千卡<input type="number" inputmode="numeric" data-fr="${k}" data-f="kcal" value="${r.kcal}"></label>
         <label>蛋白 g<input type="number" inputmode="decimal" data-fr="${k}" data-f="p" value="${r.p}"></label></div>
-      ${M.rows.length > 1 || M.edit ? `<button class="btn ghost small" data-act="fRowDel" data-r="${k}">${M.edit ? '删除这一项' : '这条不要'}</button>` : ''}
+      ${M.rows.length > 1 || M.edit ? `<button class="btn ghost small" data-act="fRowDel" data-r="${k}">${M.edit ? '删除这一项' : '移除'}</button>` : ''}
     </div>`).join('')}
     ${M.water ? `<p class="muted">另记饮水 ${M.water} ml。</p>` : ''}
-    <p class="muted" id="fTot">合计 ${Math.round(tot[0])} 千卡，蛋白质 ${Math.round(tot[1] * 10) / 10} g。<span>改克数会按比例重算。数值是常见做法的估算，偏差 20% 左右很正常。</span></p>
+    <p class="muted" id="fTot">合计 ${Math.round(tot[0])} 千卡，蛋白质 ${Math.round(tot[1] * 10) / 10} g。<span>修改克数会按比例重算。数值为常见做法的估算，误差约 20%。</span></p>
     <button class="btn go block" data-act="fSave">${M.edit ? '保存' : '记下'}</button>
   </div></div>`;
 }
 function waterMenuHtml() {
   const lg = S.logs[today()] || {}; const hist = lg.waterLog || [];
   return `<div class="overlay" data-act="closeModal"><div class="panel" data-stop>
-    <div class="spread"><b>喝了多少</b><button class="btn ghost small" data-act="closeModal">关闭</button></div>
+    <div class="spread"><b>饮水</b><button class="btn ghost small" data-act="closeModal">关闭</button></div>
     <div class="pad">${[100, 200, 250, 330, 500].map(v => `<button data-act="waterPick" data-ml="${v}">${v}<small> ml</small></button>`).join('')}<button data-act="waterPick" data-ml="750">750<small> ml</small></button></div>
-    <div class="row"><input class="num-in" style="flex:1" type="number" inputmode="numeric" id="waterCustom" placeholder="自己填 ml"><button class="btn go small" data-act="waterCustom">加上</button><button class="btn ghost small" data-act="waterCustomSub">减去</button></div>
+    <div class="row"><input class="num-in" style="flex:1" type="number" inputmode="numeric" id="waterCustom" placeholder="毫升"><button class="btn go small" data-act="waterCustom">添加</button><button class="btn ghost small" data-act="waterCustomSub">减去</button></div>
     <p class="muted" style="margin-top:10px">今天 ${((lg.water || 0) / 1000).toFixed(2)} L${hist.length ? '，最近：' + hist.slice(-5).map(x => (x > 0 ? '+' : '') + x).join('、') : ''}</p>
     ${hist.length ? '<button class="btn ghost block" data-act="waterUndoLast">撤销上一次</button>' : ''}
   </div></div>`;
@@ -249,53 +249,19 @@ function voiceSettings() {
       ${Voice.err ? `<p class="warn-t">${esc(Voice.err)}</p>` : ''}<div class="row wrap"><button class="btn go small" data-act="vDown" data-src="cn">从国内源下载</button><button class="btn ghost small" data-act="vDown" data-src="intl">从国际源下载</button><button class="btn ghost small" data-act="vImport">从文件导入</button></div>`;
   else if (st === 'downloading' || st === 'importing') body = `<p>${st === 'importing' ? '正在导入' : '正在下载'} <b id="vPct">${Voice.pct}%</b></p><p class="muted">完成前不要关闭应用。</p>`;
   else if (st === 'loading') body = '<p class="muted">正在加载模型，几秒钟。</p>';
-  else if (st === 'ready') body = '<p class="muted">已就绪。在日程和饮食打卡的输入框旁边，按住麦克风说话，松开就识别。</p><button class="btn ghost small" data-act="vDel">删除模型（腾出 240 MB）</button>';
+  else if (st === 'ready') body = '<p class="muted">已就绪。点一下麦克风开始说话，再点“完成”；也可以按住说、松手结束。</p><button class="btn ghost small" data-act="vDel">删除模型（腾出 240 MB）</button>';
   else body = `<p class="warn-t">${esc(Voice.err)}</p><div class="row wrap"><button class="btn go small" data-act="vLoad">重新加载</button><button class="btn ghost small" data-act="vDel">删除模型</button></div>`;
   return `<section class="sheet"><h2>离线语音</h2>${body}</section>`;
 }
-const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
-function micBtn(target, then) { return `<button class="mic" data-mic="${target}" data-then="${then}" aria-label="按住说话">${MIC}</button>`; }
-let micSess = null;
-async function micDown(el) {
-  if (Voice.state === 'ready') {
-    micSess = { el, t: Date.now() }; el.classList.add('rec'); N.buzz(20);
-    try { const r = await N.P('Speech').start(); if (r && r.granted) { el.classList.remove('rec'); micSess = null; toast('麦克风已允许，请重新按住说话'); } } catch (e) { el.classList.remove('rec'); micSess = null; toast((e && e.message) || '没法录音'); }
-  } else if (Voice.state === 'web') {
-    const R = window.SpeechRecognition || window.webkitSpeechRecognition; const rec = new R(); rec.lang = 'zh-CN'; rec.interimResults = false;
-    micSess = { el, web: rec, text: '' }; el.classList.add('rec');
-    rec.onresult = e => { micSess && (micSess.text = [...e.results].map(r => r[0].transcript).join('')); };
-    rec.onend = () => { const s = micSess; if (!s) return; micSess = null; el.classList.remove('rec'); micDone(el, s.text); };
-    try { rec.start(); } catch (e) {}
-  } else if (Voice.state === 'downloading') toast('语音模型还在下载');
-  else if (Voice.state === 'loading') toast('语音模型正在加载');
-  else { toast('先在 计划 → 设置 里下载离线语音模型'); }
-}
-async function micUp() {
-  const s = micSess; if (!s) return;
-  if (s.web) { try { s.web.stop(); } catch (e) {} return; }
-  micSess = null; s.el.classList.remove('rec'); s.el.classList.add('busy');
-  if (Date.now() - s.t < 400) { await N.P('Speech').stop().catch(() => {}); s.el.classList.remove('busy'); toast('按住说，说完再松开'); return; }
-  try { const r = await N.P('Speech').stop(); s.el.classList.remove('busy'); micDone(s.el, (r && r.text) || ''); }
-  catch (e) { s.el.classList.remove('busy'); toast((e && e.message) || '识别失败'); }
-}
-function micDone(el, text) {
-  text = (text || '').replace(/[。.]$/, '');
-  if (!text) { toast('没听清，再说一次'); return; }
-  const inp = document.getElementById(el.dataset.mic); if (inp) inp.value = text;
-  const then = el.dataset.then; if (then) document.querySelector(`[data-act="${then}"]`)?.click();
-}
-
 /* ---------- 事件 ---------- */
 let holdT = null, held = false, holdXY = null;
 document.addEventListener('pointerdown', e => {
-  const mic = e.target.closest('[data-mic]'); if (mic) { e.preventDefault(); micDown(mic); return; }
   const el = e.target.closest('[data-hold]'); if (!el) return;
   held = false; holdXY = [e.clientX, e.clientY]; clearTimeout(holdT);
   holdT = setTimeout(() => { held = true; N.buzz(30); if (el.dataset.hold === 'water') { modal = { kind: 'water' }; drawModal(); } }, 480);
 });
 document.addEventListener('pointermove', e => { if (holdXY && Math.hypot(e.clientX - holdXY[0], e.clientY - holdXY[1]) > 12) { clearTimeout(holdT); holdXY = null; } });
-['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { clearTimeout(holdT); holdXY = null; if (micSess) micUp(); }));
-document.addEventListener('contextmenu', e => { if (e.target.closest('[data-hold],[data-mic]')) e.preventDefault(); });
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { clearTimeout(holdT); holdXY = null; }));
 document.addEventListener('click', e => { if (held) { held = false; e.stopPropagation(); e.preventDefault(); } if (e.target.closest('[data-mic]')) { e.stopPropagation(); } }, true);
 
 document.addEventListener('click', e => {
@@ -315,8 +281,8 @@ document.addEventListener('click', e => {
     case 'agSave': {
       const rows = modal.rows.filter(r => r.title || r.time); if (!rows.length) { toast('至少写个事项'); break; }
       if (rows.some(r => ['weekly', 'biweekly'].includes(r.repeat) && !(r.days || []).length)) { toast('每周重复要选星期几'); break; }
-      if (modal.mode === 'edit') { const ev = S.agenda.find(x => x.id === modal.id); Object.assign(ev, rows[0], { remind: +rows[0].remind }); }
-      else rows.forEach(r => S.agenda.push({ id: uid(), title: r.title, date: r.date || today(), time: r.time || '', end: r.end || '', repeat: r.repeat, days: r.days || [], remind: +r.remind, note: r.note || '', ...(r.dateEnd ? { dateEnd: r.dateEnd } : {}), ...(r.kind ? { kind: r.kind } : {}) }));
+      if (modal.mode === 'edit') { const ev = S.agenda.find(x => x.id === modal.id); { Object.assign(ev, evOf(rows[0]), { id: ev.id }); if (rows[0].level == null) delete ev.level; } }
+      else rows.forEach(r => S.agenda.push(evOf(r)));
       const n = rows.length; const d0 = rows[0].date; modal = null; drawModal(); save(); scheduleAgenda();
       const ai = $('#agIn'); if (ai) ai.value = '';
       if (V.tab === 'agenda' && d0) V.agDate = d0 === today() ? null : d0; render(); toast(n > 1 ? `加了 ${n} 项` : '已保存'); break; }
@@ -327,11 +293,11 @@ document.addEventListener('click', e => {
     case 'bSave': case 'bHide': {
       const M = modal; const r = M.row; const ch = {};
       if (a === 'bHide') ch.hidden = true;
-      else { if (r.tt !== M.orig.tt) ch.tt = r.tt; if (r.td !== M.orig.td) ch.td = r.td; if (r.t !== fmt(M.orig.t)) ch.t = r.t; if (+r.remind >= 0 || M.edited || BASE_REMIND[M.id]) ch.remind = +r.remind; }
+      else { if (r.tt !== M.orig.tt) ch.tt = r.tt; if (r.td !== M.orig.td) ch.td = r.td; if (r.t !== fmt(M.orig.t)) ch.t = r.t; if (+r.remind >= 0 || M.edited || BASE_REMIND[M.id]) ch.remind = +r.remind; if (r.level != null) ch.level = r.level; }
       if (M.id === 'train' && ch.t && r.scope === 'always') { S.settings.train = ch.t; delete ch.t; }
       if (r.scope === 'always') S.baseEdit[M.id] = Object.assign({}, S.baseEdit[M.id] || {}, ch);
       else { const l = logOf(agDate(), true); l.baseEdit = l.baseEdit || {}; l.baseEdit[M.id] = Object.assign({}, l.baseEdit[M.id] || {}, ch); }
-      modal = null; drawModal(); save(); scheduleAgenda(); render(); toast(a === 'bHide' ? '藏起来了，日程页最下面可以恢复' : '已保存'); break; }
+      modal = null; drawModal(); save(); scheduleAgenda(); render(); toast(a === 'bHide' ? '已隐藏，可在日程页底部恢复' : '已保存'); break; }
     case 'bReset': { delete S.baseEdit[modal.id]; const l = S.logs[agDate()]; if (l && l.baseEdit) delete l.baseEdit[modal.id]; modal = null; drawModal(); save(); scheduleAgenda(); render(); break; }
     case 'baseShow': { const e2 = S.baseEdit[el.dataset.id]; if (e2) { delete e2.hidden; if (!Object.keys(e2).length) delete S.baseEdit[el.dataset.id]; } save(); scheduleAgenda(); render(); break; }
     case 'editDay': V.tab = 'agenda'; V.agDate = viewDate() === today() ? null : viewDate(); render(); window.scrollTo(0, 0); break;
@@ -364,8 +330,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target; if (!modal) return;
-  if (el.dataset.r != null && modal.kind === 'agenda') { const r = modal.rows[+el.dataset.r]; r[el.dataset.f] = el.value; if (el.dataset.f === 'title') el.classList.toggle('need', !el.value); }
-  else if (el.dataset.bf && modal.kind === 'base') modal.row[el.dataset.bf] = el.value;
+  if (el.dataset.r != null && ['agenda', 'voice'].includes(modal.kind)) { const r = modal.kind === 'voice' ? modal.rows[+el.dataset.r].r : modal.rows[+el.dataset.r]; evSet(r, el.dataset.f, el.value); if (el.dataset.f === 'title') el.classList.toggle('need', !el.value); }
+  else if (el.dataset.bf && modal.kind === 'base') { if (el.dataset.bf === 'remind') evSet(modal.row, 'remind', el.value); else modal.row[el.dataset.bf] = el.value; }
   else if (el.dataset.fr != null && modal.kind === 'food') {
     const r = modal.rows[+el.dataset.fr]; const f = el.dataset.f; r[f] = el.value;
     if (f === 'g' && r.kpg != null && +el.value > 0) { r.kcal = Math.round(r.kpg * el.value); r.p = Math.round(r.ppg * el.value * 10) / 10;
@@ -374,32 +340,7 @@ document.addEventListener('input', e => {
     if (ft) ft.firstChild.textContent = `合计 ${Math.round(tot[0])} 千卡，蛋白质 ${Math.round(tot[1] * 10) / 10} g。`;
   }
 });
-document.addEventListener('change', e => {
-  const el = e.target; if (!modal) return;
-  if (modal.kind === 'agenda' && el.dataset.f === 'repeat') { modal.rows[+el.dataset.r].repeat = el.value; drawModal(); }
-  if (modal.kind === 'agenda' && el.tagName === 'SELECT' && el.dataset.f === 'remind') modal.rows[+el.dataset.r].remind = +el.value;
-  if (modal.kind === 'base' && el.dataset.bf === 'remind') modal.row.remind = +el.value;
-});
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return; const id = e.target.id;
   if (id === 'agIn') document.querySelector('[data-act=agParse]')?.click(); else if (id === 'foodIn') document.querySelector('[data-act=foodParse]')?.click();
 });
-
-/* ---------- 左右滑切换子页 ---------- */
-let swipe = null;
-document.addEventListener('touchstart', e => {
-  if (modal || V.mode || !['plan', 'rec', 'agenda'].includes(V.tab) || e.touches.length !== 1) { swipe = null; return; }
-  const t = e.touches[0]; const w = window.innerWidth;
-  if (t.clientX < 28 || t.clientX > w - 28 || e.target.closest('input,textarea,select,.tabs-sub,.chart,.tbl')) { swipe = null; return; }
-  swipe = { x: t.clientX, y: t.clientY, t: Date.now() };
-}, { passive: true });
-document.addEventListener('touchend', e => {
-  if (!swipe) return; const t = e.changedTouches[0]; const dx = t.clientX - swipe.x, dy = t.clientY - swipe.y; const dt = Date.now() - swipe.t; swipe = null;
-  if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || dt > 700) return;
-  const dir = dx < 0 ? 1 : -1;
-  if (V.tab === 'agenda') { const cur = agDate(); const n = addDays(cur, dir); if (n < today()) return; V.agDate = n === today() ? null : n; render(); return; }
-  const list = V.tab === 'plan' ? PLAN_SUBS : REC_SUBS; const key = V.tab === 'plan' ? 'planSub' : 'recSub';
-  const i = list.findIndex(x => x[0] === V[key]); const j = i + dir; if (j < 0 || j >= list.length) return;
-  V[key] = list[j][0]; render(); window.scrollTo(0, 0);
-  const m = $('#main'); m.classList.remove('slide-l', 'slide-r'); void m.offsetWidth; m.classList.add(dir > 0 ? 'slide-l' : 'slide-r');
-}, { passive: true });

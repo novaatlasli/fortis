@@ -116,6 +116,10 @@ public class SpeechPlugin extends Plugin {
     @Override
     protected void handleOnPause() { recording = false; }
 
+    /** 不要这段录音：停下并丢掉，不识别。 */
+    @PluginMethod
+    public void cancel(PluginCall call) { recording = false; synchronized (pcm) { pcm.reset(); } call.resolve(); }
+
     @PluginMethod
     public void stop(PluginCall call) {
         recording = false;
@@ -136,12 +140,21 @@ public class SpeechPlugin extends Plugin {
                 }
                 JSObject r = new JSObject();
                 r.put("text", text == null ? "" : text.trim());
+                r.put("path", wav(b));
                 r.put("seconds", f.length / (double) RATE);
                 call.resolve(r);
             } catch (Throwable t) {
                 call.reject("识别失败：" + t.getMessage());
             }
         }).start();
+    }
+
+    /** 最近一段录音留在缓存里，只供当场回放，下一段会覆盖它。 */
+    private String wav(byte[] b) {
+        File f = new File(getContext().getCacheDir(), "last.wav");
+        java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        h.put("RIFF".getBytes()).putInt(36 + b.length).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1).putInt(RATE).putInt(RATE * 2).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(b.length);
+        try (FileOutputStream o = new FileOutputStream(f)) { o.write(h.array()); o.write(b); return f.getPath(); } catch (IOException e) { return ""; }
     }
 
     @PluginMethod

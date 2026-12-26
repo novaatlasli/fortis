@@ -3,7 +3,9 @@ const N = (() => {
   const Cap = window.Capacitor;
   const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
   const P = name => (isNative && Cap.Plugins && Cap.Plugins[name]) || null;
-  const RAW = 'https://raw.githubusercontent.com/novaatlasli/fortis/main/dist/';
+  // 国内连不上第一个时换镜像。内容由外壳核对签名，来自哪个镜像都一样安全
+  const SRC = ['https://raw.githubusercontent.com/novaatlasli/fortis/main/dist/', 'https://cdn.jsdelivr.net/gh/novaatlasli/fortis@main/dist/', 'https://fastly.jsdelivr.net/gh/novaatlasli/fortis@main/dist/'];
+  const grab = async (u, ms) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const r = await fetch(u, { cache: 'no-store', signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.text(); } finally { clearTimeout(t); } };
   let saveT = null, wakeLock = null;
   const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
 
@@ -22,11 +24,12 @@ const N = (() => {
     const ln = P('LocalNotifications'); if (!ln) return false;
     try { let p = await ln.checkPermissions(); if (p.display !== 'granted') p = await ln.requestPermissions(); return p.display === 'granted'; } catch (e) { return false; }
   }
-  async function notifyAt(id, when, title, body) {
-    const ln = P('LocalNotifications'); if (!ln || !(await permission())) return;
-    await ln.schedule({ notifications: [{ id, title, body, smallIcon: 'ic_stat_fortis', schedule: { at: new Date(when), allowWhileIdle: true } }] }).catch(() => {});
+  /* 计时类提醒：按绝对时刻，换时区不变。type 决定强度 */
+  async function notifyAt(id, when, title, body, type) {
+    const r = P('Reminders'); if (!r || !(await permission())) return;
+    await r.put({ id, at: when, title, body, type: type || 'study', level: levelOf(type || 'study') }).catch(() => {});
   }
-  async function cancel(id) { const ln = P('LocalNotifications'); if (ln) await ln.cancel({ notifications: [{ id }] }).catch(() => {}); }
+  async function cancel(id) { const r = P('Reminders'); if (r) await r.cancel({ id }).catch(() => {}); }
 
   async function keepAwake(on) {
     const f = P('FortisNative');
@@ -41,20 +44,20 @@ const N = (() => {
   function widget(info) { const f = P('FortisNative'); if (f) f.updateWidget(info).catch(() => {}); }
   function buzz(ms) { const h = P('Haptics'); if (h) h.vibrate({ duration: ms || 400 }).catch(() => {}); else try { navigator.vibrate && navigator.vibrate(ms || 400); } catch (e) {} }
 
-  async function checkUpdate(current, onReady) {
+  async function checkUpdate(current, onReady, onNone) {
     const fs = P('Filesystem'), f = P('FortisNative'); if (!fs || !f) return;
     try {
-      const v = await fetch(RAW + 'version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json());
-      if (!v || !v.version || cmpVer(v.version, current) <= 0) return;
+      let best = null; for (const u of SRC) { try { const v = JSON.parse(await grab(u + 'version.json?t=' + Date.now(), 8000)); if (v && v.version && (!best || cmpVer(v.version, best.v.version) > 0)) best = { u, v }; if (u === SRC[0]) break; } catch (e) {} }
+      if (!best || cmpVer(best.v.version, current) <= 0) { onNone && onNone(!!best); return; } const v = best.v;
       if (v.minShell && cmpVer(v.minShell, SHELL_VERSION()) > 0) { onReady && onReady(v.version, true); return; }
-      const html = await fetch(RAW + 'index.html?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
-      if (!html.includes('FORTIS_BUNDLE ' + v.version)) return;
+      let html = ''; for (const u of [best.u, ...SRC.filter(x => x !== best.u)]) { try { html = await grab(u + 'index.html?t=' + Date.now(), 40000); if (html.includes('FORTIS_BUNDLE ' + v.version)) break; html = ''; } catch (e) {} }
+      if (!html) return;
       const path = `bundles/${v.version}/index.html`;
       await fs.writeFile({ path, data: html, directory: 'DATA', encoding: 'utf8', recursive: true });
       const uri = (await fs.getUri({ path: `bundles/${v.version}`, directory: 'DATA' })).uri;
-      await f.applyBundle({ path: uri, version: v.version });
+      await f.applyBundle({ path: uri, version: v.version, minShell: v.minShell || '', sig: v.sig || '' });
       onReady && onReady(v.version, false);
-    } catch (e) { /* 没网就下次再查 */ }
+    } catch (e) { Errs.add('更新：' + (e && e.message)); /* 签名不对或没网，都不更新 */ }
   }
   let shellVer = '0.0.0';
   const SHELL_VERSION = () => shellVer;
@@ -67,8 +70,8 @@ const N = (() => {
 
   async function exportFile(name, txt) {
     const fs = P('Filesystem'), sh = P('Share'); if (!fs || !sh) return false;
-    await fs.writeFile({ path: name, data: txt, directory: 'CACHE', encoding: 'utf8' });
-    const uri = (await fs.getUri({ path: name, directory: 'CACHE' })).uri;
+    await fs.writeFile({ path: 'share/' + name, data: txt, directory: 'CACHE', encoding: 'utf8', recursive: true });
+    const uri = (await fs.getUri({ path: 'share/' + name, directory: 'CACHE' })).uri;
     await sh.share({ title: 'Fortis 备份', url: uri }); return true;
   }
   function onResume(fn) { const a = P('App'); if (a) a.addListener('appStateChange', s => { if (s.isActive) fn(); }); }
@@ -78,5 +81,7 @@ const N = (() => {
   function onBack(fn) { const a = P('App'); if (a) a.addListener('backButton', fn); }
   function exitApp() { const a = P('App'); if (a) a.exitApp(); }
 
-  return { P, isNative, restore, persist, scrubLegacy, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
+  /* 导出的备份没有加密，分享完下次打开就清掉 */
+  function cleanShare() { const fs = P('Filesystem'); if (fs) fs.rmdir({ path: 'share', directory: 'CACHE', recursive: true }).catch(() => {}); }
+  return { cleanShare, P, isNative, restore, persist, scrubLegacy, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
 })();

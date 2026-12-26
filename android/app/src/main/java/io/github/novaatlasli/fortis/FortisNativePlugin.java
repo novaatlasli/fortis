@@ -101,7 +101,12 @@ public class FortisNativePlugin extends Plugin {
         String path = call.getString("path");
         if (path == null) { call.reject("缺少路径"); return; }
         if (path.startsWith("file://")) path = path.substring(7);
-        if (!new File(path, "index.html").exists()) { call.reject("更新文件不完整"); return; }
+        File html = new File(path, "index.html");
+        String root = getContext().getFilesDir().getPath() + "/bundles/";
+        try {
+            if (!html.getCanonicalPath().startsWith(new File(root).getCanonicalPath() + "/")) { call.reject("更新位置不对"); return; }
+            if (!UpdateCheck.ok(html, call.getString("version", ""), call.getString("minShell", ""), call.getString("sig", ""))) { html.delete(); call.reject("更新签名不对，已丢弃"); return; }
+        } catch (Exception e) { call.reject("更新核对失败：" + e.getMessage()); return; }
         getContext().getSharedPreferences("CapWebViewSettings", android.content.Context.MODE_PRIVATE)
             .edit().putString("serverBasePath", path).apply();
         prefs().edit().putBoolean("trial", true).putString("bundleVersion", call.getString("version", "")).apply();
@@ -199,6 +204,9 @@ public class FortisNativePlugin extends Plugin {
         r.put("freeGb", Math.round(c.getFilesDir().getUsableSpace() / 1e8) / 10.0);
         r.put("notify", NotificationManagerCompat.from(c).areNotificationsEnabled());
         r.put("exact", Build.VERSION.SDK_INT < Build.VERSION_CODES.S || ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).canScheduleExactAlarms());
+        r.put("mic", c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED);
+        r.put("fullScreen", RemindersPlugin.fullScreen(c));
+        r.put("anim", Settings.Global.getFloat(c.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f);
         r.put("battery", ((PowerManager) c.getSystemService(Context.POWER_SERVICE)).isIgnoringBatteryOptimizations(c.getPackageName()));
         call.resolve(r);
     }

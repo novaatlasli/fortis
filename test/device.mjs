@@ -1,6 +1,6 @@
 // 在模拟器（或接了 USB 调试的真机）上测正式安装包。需要 new.apk；UPGRADE=yes 时还要 old.apk；model/ 里放语音模型。
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 const PKG = 'io.github.novaatlasli.fortis', DB = `/data/data/${PKG}/databases/fortis.db`; mkdirSync('shots', { recursive: true });
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64e6, timeout: 180000 }).trim();
 const sh = c => adb('shell', c), sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -38,10 +38,16 @@ if (process.env.UPGRADE === 'yes') {
     S.agenda = [{ id: 'e1', title: '开会🏸', date: addDays(today(), 1), time: '10:15', repeat: 'once', remind: 10 }]; S.settings.wake = '06:40'; S.settings.syncToken = 'test-token-xyz'; save(); return 1; })()`);
   await sleep(1500); const before = await js('JSON.stringify([S.logs, S.agenda, S.settings.wake])'); shot('old'); stop();
   console.log(adb('install', '-r', '-g', 'new.apk').split('\n').pop()); await start();
-  ok(await js('APP_VERSION') === '0.4.0', '覆盖安装成 0.4.0（同一签名）'); ok(await js('Store.mode') === 'db', '数据库打开', await js('Store.note'));
+  ok(await js('APP_VERSION') === '0.4.1', '覆盖安装成 0.4.1（同一签名）'); ok(await js('Store.mode') === 'db', '数据库打开', await js('Store.note'));
   ok(await js('JSON.stringify([S.logs, S.agenda, S.settings.wake])') === before, '0.3.0 的数据完整迁移');
   ok(await js('S.settings.syncToken') === 'test-token-xyz', '令牌进了密钥库'); await js("(S.settings.syncToken = '', Secret.set('syncToken', ''))");
   ok(!soft(() => sh(`grep -rl test-token-xyz /data/data/${PKG}/shared_prefs /data/data/${PKG}/databases`)), '磁盘上没有明文令牌（偏好、数据库）');
+} else if (process.env.UPGRADE === '0.4.0') {
+  adb('install', '-g', 'old.apk'); await start(); ok(await js('APP_VERSION') === '0.4.0', '先装 0.4.0');
+  await js(`(() => { S.logs[today()] = { sets: {}, water: 700 }; S.agenda = [{ id: 'e1', title: '旧日程', date: addDays(today(), 1), time: '10:15', repeat: 'once', remind: 10 }]; save(); scheduleAgenda(); return 1; })()`); await sleep(3500);
+  const n0 = await js("N.P('LocalNotifications').getPending().then(x => x.notifications.length)"); stop(); adb('install', '-r', '-g', 'new.apk'); await start(); await sleep(3000);
+  ok(await js('APP_VERSION') === '0.4.1' && await js('S.logs[today()].water') === 700 && await js('S.agenda.length') === 1, '从 0.4.0 覆盖升级，数据还在');
+  ok(n0 > 0 && await js("N.P('LocalNotifications').getPending().then(x => x.notifications.length)") === 0 && await js("N.P('Reminders').log().then(x => x.armed)") > 0, '旧提醒撤掉、新提醒排上，不会响两次', n0);
 } else { adb('install', '-g', 'new.apk'); await start(); ok(await js('Store.mode') === 'db', '全新安装，数据库打开', await js('Store.note')); }
 
 console.log(JSON.stringify(await js('DB.info'))); const d0 = await js('N.diag()'); console.log(JSON.stringify(d0)); ok(d0 && d0.exact, '准时提醒的权限装上就有');
@@ -61,6 +67,27 @@ stop(); sh(`rm -f ${DB} ${DB}-wal ${DB}-shm`); await start(); ok(/^fortis-/.test
 await js("(V.tab = 'plan', V.planSub = 'set', render(), 1)"); await sleep(1500); await js("(document.querySelector('[data-act=notifyTest]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('diag');
 const n0 = Date.now(); await js("(document.querySelector('[data-act=notifyTest]').click(), 1)"); sh('input keyevent KEYCODE_HOME'); let got = 0;
 for (let i = 0; i < 60 && !got; i++) { await sleep(2000); if (soft(() => sh('dumpsys notification --noredact')).includes('Fortis 测试通知')) got = Date.now() - n0; } ok(got > 0 && got < 75000, `通知准时到达（${Math.round(got / 1000)} 秒）`, got); soft(() => sh('cmd statusbar expand-notifications')); await sleep(1500); shot('notify'); soft(() => sh('cmd statusbar collapse')); await start();
+
+// 提醒：强提醒、换时区、记录
+const nots = () => soft(() => sh('dumpsys notification --noredact')), until = async (f, n) => { for (let i = 0; i < n; i++) { if (await f()) return true; await sleep(1000); } return false; };
+soft(() => sh(`cmd appops set ${PKG} USE_FULL_SCREEN_INTENT allow`)); sh('input keyevent KEYCODE_SLEEP'); await sleep(1500);
+await js("N.P('Reminders').put({ id: 950, at: Date.now() + 12000, title: '强提醒测试', body: '正文', level: 2, type: 'event' }).then(() => 1)");
+ok(await until(() => /AlarmActivity/.test(soft(() => sh('dumpsys activity activities | grep -i resumed'))), 40), '强提醒在锁屏上全屏显示'); await sleep(1500); shot('alarm');
+ok(/channel=strong/.test(nots()) && /INSISTENT/.test(nots()), '强提醒持续响铃');
+const okTap = await tapUi(/^10 分钟后$/); await sleep(1500); ok(okTap && await js("N.P('Reminders').log().then(x => x.list[0].title)") === '强提醒测试' && !/AlarmActivity/.test(soft(() => sh('dumpsys activity activities | grep -i resumed'))), '10 分钟后再响，页面关闭');
+ok(soft(() => sh(`dumpsys alarm | grep -c ${PKG}`)) > 0, '再次提醒已排上'); await js("N.P('Reminders').cancel({ id: 1050 }).then(() => 1)"); sh('input keyevent KEYCODE_WAKEUP'); soft(() => sh('wm dismiss-keyguard'));
+const tz = sh('getprop persist.sys.timezone') || 'GMT'; await start(); // 日程按当地时间：换时区后仍在当地那个钟点响
+await js("(S.agenda.push({ id: 'tz', title: '时区测试', date: addDays(today(), 1), time: '12:00', repeat: 'once', remind: 0 }), save(), scheduleAgenda().then(() => 1))");
+const at = () => { const m = sh(`run-as ${PKG} true 2>/dev/null; cat /data/data/${PKG}/shared_prefs/fortis_reminders.xml`); return /时区测试/.test(m); }; ok(at(), '提醒存成当地时间');
+const alarms = () => (sh(`dumpsys alarm`).match(new RegExp(`RTC_WAKEUP #\\d+: Alarm\\{[^}]*${PKG}[^}]*\\}[\\s\\S]*?origWhen=[^\\n]*`, 'g')) || []).map(x => (x.match(/origWhen=([\d-]+ [\d:.]+)/) || [])[1]).filter(Boolean);
+const a1 = alarms(); stop(); sh('am start -n com.android.settings/.Settings'); // 应用不在前台
+await start(); const zone0 = await js('new Date().getTimezoneOffset()'); sh(`cmd alarm set-timezone Asia/Tokyo`); await sleep(4000); const a2 = alarms(); console.log('闹钟', a1.length, a1[0], '→', a2.length, a2[0]);
+ok(a1.length && a2.length && a1.some(x => x.includes(' 12:00')) && a2.some(x => x.includes(' 12:00')), '换时区后仍按当地 12:00 响', [a1.slice(0, 3), a2.slice(0, 3)]); sh(`cmd alarm set-timezone ${tz}`); await sleep(2000); await start();
+// 应用内更新：签名对才接受
+const V = JSON.parse(readFileSync('dist/version.json', 'utf8')), html = readFileSync('dist/index.html', 'utf8');
+const put = async (body, sig, ver) => js(`(async () => { const fs = N.P('Filesystem'); await fs.writeFile({ path: 'bundles/${ver}/index.html', data: ${JSON.stringify(body)}, directory: 'DATA', encoding: 'utf8', recursive: true }); const uri = (await fs.getUri({ path: 'bundles/${ver}', directory: 'DATA' })).uri; try { await N.P('FortisNative').applyBundle({ path: uri, version: '${ver}', minShell: '${V.minShell}', sig: ${JSON.stringify(sig)} }); await N.resetBundle(); return 'ok'; } catch (e) { return e.message; } })()`);
+if (V.sig) ok(await put(html, V.sig, V.version) === 'ok', '签名正确的更新能用'); ok(/签名不对/.test(await put(html + ' ', V.sig || 'AA==', V.version)), '改过一个字符的更新被拒绝'); ok(/签名不对/.test(await put(html, '', V.version)), '没有签名的更新被拒绝');
+await js("(V.tab = 'agenda', render(), 1)"); await sleep(500); await js("(document.querySelector('[data-act=agAdd]').click(), 1)"); await sleep(500); await js("(document.querySelector('#modal .pkf[data-t=remind] [data-pk]').click(), 1)"); await sleep(600); shot('picker-remind'); await js('(modal = null, drawModal(), 1)');
 
 // 语音模型：先联网下载，再从文件导入
 await js("(V.tab = 'plan', V.planSub = 'set', render(), document.querySelector('[data-act=vDown]').scrollIntoView({ block: 'center' }), 1)"); await sleep(500); shot('voice');

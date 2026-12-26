@@ -34,7 +34,13 @@ function diagRows() {
   const db = Store.mode === 'db' ? `正常，${(DB.info.bytes / 1048576).toFixed(1)} MB，备份 ${DB.info.backups} 份` : `没有打开：${Store.note}`;
   const voice = { none: '不可用', web: '浏览器', nofile: '未下载', downloading: '下载中', importing: '导入中', loading: '加载中', ready: `已就绪${Voice.loadMs ? `，加载 ${(Voice.loadMs / 1000).toFixed(1)} 秒` : ''}`, error: '出错：' + Voice.err }[Voice.state];
   return [['手机', d.phone], ['系统', d.android ? `安卓 ${d.android}（${d.sdk}）` : ''], ['版本', `应用 ${APP_VERSION}，安装包 ${d.shell || ''}（${d.build || ''}）`], ['网页组件', d.webview], ['内存', d.ramGb ? `${d.ramGb} GB，剩余空间 ${d.freeGb} GB` : ''],
-    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制')], ['数据库', db], ['离线语音', voice]].filter(r => r[1]);
+    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制')], ['数据库', db], ['离线语音', voice], ['系统动画', d.anim === undefined ? '' : d.anim ? '已开启' : '已关闭']].filter(r => r[1]);
+}
+/* 用到时才申请；这里能看到每项的用途和状态 */
+function permSettings() {
+  if (!N.isNative) return ''; const d = Base.diag || {};
+  const L = [['通知', '日程和训练提醒', d.notify, 'notify'], ['准时提醒', '按设定时刻发出', d.exact, 'app'], ['后台运行', '避免提醒被系统拦截', d.battery, 'battery'], ['麦克风', '仅在录音时使用', d.mic, 'app'], ['全屏通知', '强提醒在锁屏显示', d.fullScreen, 'full']];
+  return `<section class="sheet"><h2>权限</h2>${L.map(([n, u, ok, p]) => `<div class="kvr"><span class="pn"><b>${n}</b><small>${u}</small></span>${ok ? '<b class="okc">已允许</b>' : `<button class="btn ghost small" data-act="sysOpen" data-p="${p}">设置</button>`}</div>`).join('')}</section>`;
 }
 function diagSettings() {
   if (!N.isNative) return '';
@@ -46,6 +52,7 @@ async function diagText() {
   Base.diag = (await N.diag()) || {}; if (DB.ok) await DB.refresh();
   const errs = Errs.list().slice(-5).map(([t, m]) => `${new Date(t).toLocaleString('zh-CN')} ${m}`);
   const mig = DB.ok && await DB.getKv('migrated'); const rows = diagRows(); if (mig) rows.push(['旧数据', `已迁移 ${mig.days} 天`]);
+  const lg = (await remindLog(12)).map(x => `${fmtMs(x.at)} ${lateText(x)} ${LEVELS[x.level]}`); if (lg.length) rows.push(['提醒记录', '\n' + lg.join('\n')]);
   return ['Fortis 诊断信息 ' + new Date().toLocaleString('zh-CN'), ...rows.map(r => r.join('：')), errs.length ? '最近的错误：\n' + errs.join('\n') : '最近的错误：无'].join('\n');
 }
 
@@ -64,7 +71,7 @@ function modeMemory() {
   const row = m => {
     if (m.kind === 'msg') return `<div class="mrow"><p>${esc(m.text)}</p><span class="muted">对话　${dt(m.ts)}</span></div>`;
     const late = m.tier === 'stage' && m.status === 'active' && m.ends < d0;
-    return `<button class="mrow" data-act="memEdit" data-id="${m.id}"><p>${esc(m.text)}</p><span class="muted">${[Base.hits ? TIERS[m.tier] : '', span(m), m.status === 'archived' ? '已归档' : m.status === 'done' ? '已结束' : '', `${ymd(new Date(m.updated))} 更新`].filter(Boolean).join('　')}</span>${late ? '<span class="warn-t">已到期</span>' : ''}</button>`;
+    return `<button class="mrow" data-act="memEdit" data-press="mem" data-id="${m.id}"><p>${esc(m.text)}</p><span class="muted">${[Base.hits ? TIERS[m.tier] : '', span(m), m.status === 'archived' ? '已归档' : m.status === 'done' ? '已结束' : '', `${ymd(new Date(m.updated))} 更新`].filter(Boolean).join('　')}</span>${late ? '<span class="warn-t">已到期</span>' : ''}</button>`;
   };
   const pend = p => { const n = p.data; return `<div class="mrow"><b>${MEM_OPS[p.op]}　${TIERS[n.tier || p.old_tier] || ''}</b>${p.op !== 'add' ? `<p class="muted">原内容：${esc(p.old_text)}</p>` : ''}${p.op !== 'void' ? `<p>${esc(n.text || p.old_text)}</p>` : ''}${n.ends ? `<span class="muted">${esc(n.starts || '')} 至 ${esc(n.ends)}</span>` : ''}${p.reason ? `<p class="muted">依据：${esc(p.reason)}</p>` : ''}
       <div class="row" style="margin-top:8px"><button class="btn go small" data-act="memYes" data-id="${p.id}">确认</button><button class="btn ghost small" data-act="memNo" data-id="${p.id}">忽略</button></div></div>`; };
@@ -79,8 +86,8 @@ const baseModals = {
   mem() {
     const m = modal.m; return `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><div class="spread"><b>${m.id ? '编辑记忆' : '新建记忆'}</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
       <div class="seg2">${Object.keys(TIERS).map(k => `<button class="chip ${m.tier === k ? 'on' : ''}" data-act="memTier" data-k="${k}">${TIERS[k]}</button>`).join('')}</div>
-      <textarea id="memText" class="ta" rows="4" style="margin-top:10px" placeholder="内容">${esc(m.text || '')}</textarea>
-      ${m.tier === 'stage' ? `<div class="field"><label>开始</label><input type="date" id="memS" value="${m.starts || today()}"></div><div class="field"><label>结束</label><input type="date" id="memE" value="${m.ends || addDays(today(), 30)}"></div>` : ''}
+      <div class="tin sub ml" style="margin-top:10px"><textarea id="memText" class="ta" rows="4" placeholder="内容" aria-label="内容">${esc(m.text || '')}</textarea>${micBtn()}</div>
+      ${m.tier === 'stage' ? `<div class="ag-row">${PK.row('date', '开始', 'id="memS"', m.starts || today())}${PK.row('date', '结束', 'id="memE"', m.ends || addDays(today(), 30))}</div>` : ''}
       ${m.id ? `<div class="row wrap" style="margin-top:10px">${m.tier === 'stage' ? '<button class="btn ghost small" data-act="memDone">结束</button>' : ''}<button class="btn ghost small" data-act="memVoid">作废</button></div>` : ''}
       <button class="btn go block" style="margin-top:12px" data-act="memSave">保存</button></div></div>`;
   },
@@ -139,8 +146,8 @@ document.addEventListener('click', async e => {
     case 'pullDo': { modal = null; drawModal(); toast('正在恢复'); try { const n = await Sync.hold(async () => { const t = S.settings.syncToken, s = await Sync.pullPlain(S); S = migrate(s); S.settings.syncToken = t; S.lastSync = Date.now(); Store.put(S); await Store.flush(); return Sync.pullPrivate(S); }); scheduleAgenda(); render(); toast(n ? '已恢复，记忆已合并' : '已恢复'); } catch (err) { toast(err.message || '恢复失败'); } break; }
     case 'pushDo': modal = null; drawModal(); syncTap({ overwrite: true }); break;
     case 'diagCopy': { const txt = await diagText(); try { await navigator.clipboard.writeText(txt); toast('已复制，可以粘贴到微信'); } catch (err) { modal = { kind: 'text', txt }; drawModal(); } break; }
-    case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
-    case 'sysOpen': N.openSettings(el.dataset.p); break;
+    case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`, 'event'); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
+    case 'sysOpen': if (el.dataset.p === 'full') { const n = N.P('Reminders'); if (n) n.openFullScreen(); } else N.openSettings(el.dataset.p); Base.diag = null; break;
   }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'memQ') document.querySelector('[data-act="memFind"]').click(); });
