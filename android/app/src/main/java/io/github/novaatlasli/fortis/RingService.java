@@ -186,6 +186,9 @@ public class RingService extends Service {
         } catch (JSONException ignored) { }
     }
     /** 全屏页真的显示出来时补记。 */
-    static void shown(Context c) { try { JSONArray a = log(c); if (a.length() > 0) { a.getJSONObject(0).put("shown", true); prefs(c).edit().putString("log", a.toString()).commit(); } } catch (JSONException ignored) { } }
+    static void shown(Context c) {
+        RingService r = self; if (r != null) r.ui.postDelayed(() -> { List<JSONObject> l = items(r); if (self == r && AlarmActivity.showing() && !l.isEmpty()) { r.hideBanner(); r.foreground(Reminders.ringing(r, l, false)); } }, 400); // 页面已经在眼前，系统横幅不再盖在上面
+        try { JSONArray a = log(c); if (a.length() > 0) { a.getJSONObject(0).put("shown", true); prefs(c).edit().putString("log", a.toString()).commit(); } } catch (JSONException ignored) { }
+    }
     static JSONArray log(Context c) { try { return new JSONArray(prefs(c).getString("log", "[]")); } catch (JSONException e) { return new JSONArray(); } }
 }
