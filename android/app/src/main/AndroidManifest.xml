@@ -36,6 +36,9 @@
             android:turnScreenOn="true"
             android:theme="@style/AlarmTheme" />
 
+        <!-- 强提醒响铃：有闹钟权限的应用可以用 systemExempted 这一类，开机后补响也允许 -->
+        <service android:name=".RingService" android:exported="false" android:foregroundServiceType="systemExempted|mediaPlayback" />
+
         <!-- 开机、换时区、改时间后重排提醒；其余动作只由本应用自己发 -->
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
@@ -82,4 +85,11 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 强提醒在锁屏上全屏显示；安卓 14 起要用户自己允许，用到时才引导 -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- 悬浮窗：强提醒在免打扰时也能显示；由用户在系统设置里打开 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 </manifest>

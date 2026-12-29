@@ -40,16 +40,23 @@ if (process.env.UPGRADE === 'yes') {
     S.agenda = [{ id: 'e1', title: '开会🏸', date: addDays(today(), 1), time: '10:15', repeat: 'once', remind: 10 }]; S.settings.wake = '06:40'; S.settings.syncToken = 'test-token-xyz'; save(); return 1; })()`);
   await sleep(1500); const before = await js('JSON.stringify([S.logs, S.agenda, S.settings.wake])'); shot('old'); stop();
   console.log(adb('install', '-r', '-g', 'new.apk').split('\n').pop()); await start();
-  ok(await js('APP_VERSION') === '0.4.1', '覆盖安装成 0.4.1（同一签名）'); ok(await js('Store.mode') === 'db', '数据库打开', await js('Store.note'));
+  ok(await js('APP_VERSION') === '0.4.2', '覆盖安装成 0.4.2（同一签名）'); ok(await js('Store.mode') === 'db', '数据库打开', await js('Store.note'));
   ok(await js('JSON.stringify([S.logs, S.agenda, S.settings.wake])') === before, '0.3.0 的数据完整迁移');
   ok(await js('S.settings.syncToken') === 'test-token-xyz', '令牌进了密钥库'); await js("(S.settings.syncToken = '', Secret.set('syncToken', ''))");
   ok(!soft(() => sh(`grep -rl test-token-xyz /data/data/${PKG}/shared_prefs /data/data/${PKG}/databases`)), '磁盘上没有明文令牌（偏好、数据库）');
 } else if (process.env.UPGRADE === '0.4.0') {
+  // 0.4.0 的睡觉提醒由旧组件排定。升级后等过那个时刻：旧文案不能再出现，新的只出现一条
   adb('install', '-g', 'old.apk'); await start(); ok(await js('APP_VERSION') === '0.4.0', '先装 0.4.0');
-  await js(`(() => { S.logs[today()] = { sets: {}, water: 700 }; S.agenda = [{ id: 'e1', title: '旧日程', date: addDays(today(), 1), time: '10:15', repeat: 'once', remind: 10 }]; save(); scheduleAgenda(); return 1; })()`); await sleep(3500);
+  const bed = await js(`(() => { const t = new Date(Date.now() + 5 * 60000), hm = pad2(t.getHours()) + ':' + pad2(t.getMinutes()); S.logs[today()] = { sets: {}, water: 700 }; S.settings.sleep = hm; S.agenda = [{ id: 'e1', title: '旧日程', date: addDays(today(), 1), time: '10:15', repeat: 'once', remind: 10 }]; save(); N.scheduleDaily(S.settings); scheduleAgenda(); return t.setSeconds(0, 0); })()`); await sleep(3500);
   const n0 = await js("N.P('LocalNotifications').getPending().then(x => x.notifications.length)"); stop(); adb('install', '-r', '-g', 'new.apk'); await start(); await sleep(3000);
-  ok(await js('APP_VERSION') === '0.4.1' && await js('S.logs[today()].water') === 700 && await js('S.agenda.length') === 1, '从 0.4.0 覆盖升级，数据还在');
-  ok(n0 > 0 && await js("N.P('LocalNotifications').getPending().then(x => x.notifications.length)") === 0 && await js("N.P('Reminders').log().then(x => x.armed)") > 0, '旧提醒撤掉、新提醒排上，不会响两次', n0);
+  ok(await js('APP_VERSION') === '0.4.2' && await js('S.logs[today()].water') === 700 && await js('S.agenda.length') === 1, '从 0.4.0 覆盖升级，数据还在');
+  ok(n0 > 0 && !sh(`dumpsys package ${PKG}`).includes('TimedNotificationPublisher') && await js("N.P('Reminders').log().then(x => x.armed)") > 0, '旧提醒组件已移除，新提醒排上', n0);
+  while (Date.now() < bed + 75000) await sleep(3000); const d = sh('dumpsys notification --noredact'), mine = d.split('NotificationRecord(').filter(x => x.startsWith('0x') && x.includes(PKG)).map(x => (x.match(/android\.title=[^\n]*/) || [''])[0]);
+  ok(!d.includes('睡满 8 小时') && mine.filter(x => x.includes('该上床了')).length === 1, '到点只出现一条，旧文案不再出现', mine);
+} else if (process.env.UPGRADE === '0.4.1') {
+  adb('install', '-g', 'old.apk'); await start(); ok(await js('APP_VERSION') === '0.4.1', '先装 0.4.1');
+  await js(`(() => { S.logs[today()] = { sets: {}, water: 700 }; S.agenda = [{ id: 'e1', title: '旧日程', date: addDays(today(), 1), time: '10:15', repeat: 'once', remind: 10, level: 2 }]; save(); scheduleAgenda(); return 1; })()`); await sleep(3500); stop(); adb('install', '-r', '-g', 'new.apk'); await start(); await sleep(3000);
+  ok(await js('APP_VERSION') === '0.4.2' && await js('S.logs[today()].water') === 700 && await js('S.agenda[0].level') === 2 && await js("N.P('Reminders').log().then(x => x.armed)") > 0, '从 0.4.1 覆盖升级，数据和提醒都在');
 } else { adb('install', '-g', 'new.apk'); await start(); ok(await js('Store.mode') === 'db', '全新安装，数据库打开', await js('Store.note')); }
 
 console.log(JSON.stringify(await js('DB.info'))); const d0 = await js('N.diag()'); console.log(JSON.stringify(d0)); ok(d0 && d0.exact, '准时提醒的权限装上就有');
@@ -73,14 +80,29 @@ ok(got > 0 && got < 75000, `通知准时到达（${Math.round(got / 1000)} 秒�
 
 // 提醒：强提醒、换时区、记录
 const nots = () => soft(() => sh('dumpsys notification --noredact')), until = async (f, n) => { for (let i = 0; i < n; i++) { if (await f()) return true; await sleep(1000); } return false; };
-soft(() => sh(`cmd appops set ${PKG} USE_FULL_SCREEN_INTENT allow`)); sh('input keyevent KEYCODE_SLEEP'); await sleep(1500);
-await js("N.P('Reminders').put({ id: 950, at: Date.now() + 12000, title: '强提醒测试', body: '正文', level: 2, type: 'event' }).then(() => 1)");
-const fsOk = await until(() => /AlarmActivity/.test(soft(() => sh('dumpsys activity activities | grep -i resumed'))), 40); ok(fsOk, '强提醒在锁屏上全屏显示');
-if (!fsOk) console.log(soft(() => sh('dumpsys activity activities | grep AlarmActivity | head -5')), soft(() => sh('dumpsys activity service com.android.systemui/.SystemUIService buffers NotifInterruptLog | tail -30')), soft(() => sh('dumpsys power | grep -E "mWakefulness=|mHoldingDisplay"'))); await sleep(1500); shot('alarm');
-const nt = (nots().match(/NotificationRecord[^\n]*id=950[\s\S]*?(?=NotificationRecord|$)/) || [''])[0], fl = (nt.match(/flags=(\S+)/) || [])[1] || ''; ok(/strong/.test(nt) && (/INSISTENT/.test(fl) || (parseInt(fl, 16) & 4) > 0), '强提醒持续响铃', [fl, nt.slice(0, 300)]);
-if (fails) console.log('全屏权限', await js("N.P('Reminders').canFullScreen()"), soft(() => sh('logcat -d | grep -iE "interruption|FullScreen|AlarmActivity|BackgroundActivity|bal_" | tail -40')));
-const okTap = await tapUi(/^10 分钟后$/); await sleep(1500); ok(okTap && await js("N.P('Reminders').log().then(x => x.list[0].title)") === '强提醒测试' && !/AlarmActivity/.test(soft(() => sh('dumpsys activity activities | grep -i resumed'))), '10 分钟后再响，页面关闭');
-ok(soft(() => sh(`dumpsys alarm | grep -c ${PKG}`)) > 0, '再次提醒已排上'); await js("N.P('Reminders').cancel({ id: 1050 }).then(() => 1)"); sh('input keyevent KEYCODE_WAKEUP'); soft(() => sh('wm dismiss-keyguard'));
+soft(() => sh(`cmd appops set ${PKG} USE_FULL_SCREEN_INTENT allow`));
+const resumed = () => soft(() => sh('dumpsys activity activities | grep -i resumed')), ringing = () => /RingService/.test(soft(() => sh(`dumpsys activity services ${PKG}`))), sound = () => new RegExp('usage=USAGE_ALARM', 'i').test(soft(() => sh("dumpsys audio | grep -iE 'AudioPlaybackConfiguration.*state:started'"))), banner = () => soft(() => sh('dumpsys window windows')).includes('Fortis 强提醒');
+const ring = (id, title, ms) => js(`N.P('Reminders').put({ id: ${id}, at: Date.now() + ${ms || 9000}, title: '${title}', body: '正文', level: 2, type: 'event' }).then(() => 1)`), lock = async () => { sh('input keyevent KEYCODE_SLEEP'); await sleep(1500); }, unlock = async () => { sh('input keyevent KEYCODE_WAKEUP'); await sleep(600); soft(() => sh('wm dismiss-keyguard')); await sleep(800); };
+const why = () => console.log(soft(() => sh('dumpsys activity activities | grep AlarmActivity | head -5')), soft(() => sh(`dumpsys activity services ${PKG} | head -30`)), soft(() => sh("dumpsys audio | grep -iE 'state:started|USAGE_ALARM' | head")), soft(() => sh('logcat -d | grep -iE "RingService|AlarmActivity|ForegroundService|bal_|BackgroundActivity|fortis.*(Exception|Error)" | tail -40')));
+// 一、没有悬浮窗权限：靠系统的全屏通知
+soft(() => sh(`cmd appops set ${PKG} SYSTEM_ALERT_WINDOW deny`)); await lock(); await ring(950, '强提醒测试', 12000);
+const fsOk = await until(() => /AlarmActivity/.test(resumed()), 40); ok(fsOk, '没有悬浮窗权限：强提醒在锁屏上全屏显示'); ok(ringing() && sound(), '自己用闹钟音量响铃'); if (!fsOk || !sound()) why(); await sleep(1500); shot('alarm');
+const okTap = await tapUi(/^10 分钟后$/); await sleep(1500); ok(okTap && !/AlarmActivity/.test(resumed()) && !ringing() && !sound(), '点“10 分钟后”：页面关闭，铃声停止'); const later = soft(() => sh(`cat /data/data/${PKG}/shared_prefs/fortis_reminders.xml`)); ok(/&quot;id&quot;:1050/.test(later), '十分钟后的再次提醒已排上'); await unlock(); await start(); await js("N.P('Reminders').cancel({ id: 1050 }).then(() => 1)");
+// 二、开着免打扰，有悬浮窗权限：锁屏全屏，使用其他应用时出横幅
+soft(() => sh(`cmd appops set ${PKG} SYSTEM_ALERT_WINDOW allow`)); sh('cmd notification set_dnd priority'); await ring(951, '免打扰测试'); await lock();
+const f2 = await until(() => /AlarmActivity/.test(resumed()), 40); ok(f2 && sound(), '免打扰：锁屏全屏并响铃'); if (!f2) why(); shot('alarm-dnd'); sh('input keyevent KEYCODE_VOLUME_DOWN'); await sleep(1200); ok(!sound() && /AlarmActivity/.test(resumed()), '按音量键静音，页面保留'); ok(await tapUi(/^停止$/), '停止'); await sleep(1200); ok(!ringing(), '停止后服务退出'); await unlock();
+await start(); await ring(952, '横幅一'); await ring(953, '横幅二', 10500); sh('am start -n com.android.settings/.Settings'); const f3 = await until(banner, 30); await sleep(4000); ok(f3 && banner() && sound() && !/AlarmActivity/.test(resumed()), '免打扰：使用其他应用时出横幅并响铃'); if (!f3) why(); shot('banner'); const bx = ui(); console.log('横幅可读到的文字', /横幅二、横幅一/.test(bx));
+const bt = find(bx, /^停止$/); if (bt) sh(`input tap ${bt[0]} ${bt[1]}`); else { await start(); await js("Promise.all([952, 953].map(id => N.P('Reminders').cancel({ id }))).then(() => 1)"); } await sleep(1500); ok(!banner() && !ringing() && !sound(), `一次处理两条（${bt ? '点横幅' : '由应用撤销'}）`);
+// 三、应用通知被整个关掉（相当于华为的“静默通知”更严的情况）
+await start(); soft(() => sh(`cmd appops set ${PKG} POST_NOTIFICATION ignore`)); await ring(954, '通知关闭测试'); await lock(); const f4 = await until(() => /AlarmActivity/.test(resumed()), 40); ok(f4 && sound(), '应用通知被关闭：强提醒仍全屏并响铃'); if (!f4) why(); await tapUi(/^停止$/); soft(() => sh(`cmd appops set ${PKG} POST_NOTIFICATION allow`)); await unlock();
+sh('cmd notification set_dnd off'); await start(); console.log('响铃记录', JSON.stringify(await js("N.diag().then(d => d.rings)")));
+// 四、同类只占一条
+soft(() => sh('service call notification 1')); await js("Promise.all([['a', 'event', '吃药'], ['b', 'event', '开会'], ['c', 'bed', '该上床了'], ['d', 'bed', '该上床了']].map(([k, type, title], i) => N.P('Reminders').put({ id: 960 + i, at: Date.now() + 4000 + i * 2500, title, body: '正文', level: 1, type }))).then(() => 1)"); await sleep(16000);
+const posted = sh('dumpsys notification --noredact').split('NotificationRecord(').filter(x => x.startsWith('0x') && x.includes(PKG)); const tt = posted.map(x => (x.match(/android\.title=[^\n]*/) || [''])[0]); ok(tt.filter(x => /吃药|开会/.test(x)).length === 1 && posted.some(x => /吃药/.test(x) && /开会/.test(x)) && tt.filter(x => /该上床了/.test(x)).length === 1, '同类通知并成一条，不同类各一条', tt); soft(() => sh('cmd statusbar expand-notifications')); await sleep(1500); shot('merged'); soft(() => sh('cmd statusbar collapse'));
+// 五、铃声
+const tn = await js("Promise.all(['strong', 'normal'].map(kind => N.P('Reminders').tones({ kind })))"); ok(tn.every(x => x.list.length > 3 && x.list.some(y => y.id === x.now)), '铃声列表', tn.map(x => [x.now, x.list.length])); const other = tn[1].list.find(x => x.from === 'system');
+if (other) { await js(`N.P('Reminders').setTone({ kind: 'normal', id: ${JSON.stringify(other.id)} }).then(() => 1)`); const ch = await js("N.diag().then(d => d.channels.map(c => c.name))"); ok(ch.filter(x => x === '普通提醒').length === 1, '换铃声后仍只有一个“普通提醒”类别', ch); await js("N.P('Reminders').setTone({ kind: 'normal', id: 'app:tone_mallet' }).then(() => 1)"); }
+await js("N.copy('剪贴板测试').then(() => 1)");
 const tz = sh('getprop persist.sys.timezone') || 'GMT'; await start(); // 日程按当地时间：换时区后仍在当地那个钟点响
 await js("(S.agenda.push({ id: 'tz', title: '时区测试', date: addDays(today(), 1), time: '12:00', repeat: 'once', remind: 0 }), save(), scheduleAgenda().then(() => 1))");
 const at = () => { const m = sh(`run-as ${PKG} true 2>/dev/null; cat /data/data/${PKG}/shared_prefs/fortis_reminders.xml`); return /时区测试/.test(m); }; ok(at(), '提醒存成当地时间');

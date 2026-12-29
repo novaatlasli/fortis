@@ -47,8 +47,11 @@ document.addEventListener('pointermove', e => {
 });
 ['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, e => {
   if (!mp || e.pointerId !== mp.id) return; const m = mp; mp = null; clearTimeout(m.t);
-  if (m.drag) { m.el.style.transform = ''; S.settings.fabSide = e.clientX < window.innerWidth / 2 ? 'l' : 'r'; S.settings.fabY = Math.round(Math.max(84, Math.min(window.innerHeight - 160, window.innerHeight - e.clientY - 30))); save(); fabDraw(); }
-  else if (m.hold) recEnd(t === 'pointercancel' ? 'cancel' : Rec.at || 'go'); else if (t === 'pointerup') recStart('tap', micDone(m.el));
+  if (m.drag) {
+    m.el.style.transform = ''; const dx = e.clientX - m.x, side = e.clientX < window.innerWidth / 2 ? 'l' : 'r', out = side === 'l' ? -dx : dx; // 往屏幕边缘推一下就收起，只露一小条
+    S.settings.fabDock = e.clientX < 22 || e.clientX > window.innerWidth - 22 || (side === (S.settings.fabSide || 'r') && out > 20 && out > Math.abs(e.clientY - m.y)); if (S.settings.fabDock) N.buzz(12);
+    S.settings.fabSide = side; S.settings.fabY = Math.round(Math.max(84, Math.min(window.innerHeight - 160, window.innerHeight - e.clientY - 30))); save(); fabDraw(); }
+  else if (m.hold) recEnd(t === 'pointercancel' ? 'cancel' : Rec.at || 'go'); else if (t === 'pointerup') { if (m.fab && S.settings.fabDock) { S.settings.fabDock = false; save(); fabDraw(); } else recStart('tap', micDone(m.el)); }
 }));
 const micDone = el => (text, how) => {
   if (el.id === 'fab') { openVoice(text, how === 'text'); return; }
@@ -59,40 +62,50 @@ const micDone = el => (text, how) => {
 const micBtn = (target, then) => `<button type="button" class="mic" data-mic="${target || ''}" data-then="${then || ''}" aria-label="语音输入">${I.mic}</button>`;
 function fabDraw() {
   let b = $('#fab'); if (!b) { b = document.createElement('button'); b.id = 'fab'; b.type = 'button'; b.setAttribute('aria-label', '语音'); b.innerHTML = I.mic; document.body.appendChild(b); }
-  b.hidden = S.settings.fab === false || !!modal || !!V.mode || Voice.state === 'none'; b.className = S.settings.fabSide === 'l' ? 'l' : ''; b.style.bottom = `calc(${S.settings.fabY || 96}px + var(--safe-b))`;
+  b.hidden = S.settings.fab === false || !!modal || !!V.mode || Voice.state === 'none'; b.className = (S.settings.fabSide === 'l' ? 'l' : '') + (S.settings.fabDock ? ' dock' : ''); b.setAttribute('aria-label', S.settings.fabDock ? '展开语音按钮' : '语音'); b.style.bottom = `calc(${S.settings.fabY || 96}px + var(--safe-b))`;
 }
 
 /* ---------- 离线归类：一段话里的每件事分到日程、饮食、饮水、身体、备忘 ---------- */
 const BODY_RE = /(脖子|颈|肩膀|肩|手肘|肘|手腕|腕|腰|膝盖|膝|脚踝|踝)/, BODY_MAP = { 脖子: '颈', 肩膀: '肩', 手肘: '肘', 手腕: '腕', 膝盖: '膝', 脚踝: '踝' };
 const WHEN_RE = /今天|今晚|今早|明天|明早|明晚|后天|周[一二三四五六日天末]|星期|礼拜|每天|每周|每月|\d+[月号]|[一二三四五六七八九十]+[月号]|点|月底|以后|之后|小时后|分钟后|提醒|截止|元旦|国庆/;
 function classifyLocal(text) {
-  const out = [], ag = [], eat = [], flush = () => { if (!ag.length) return; const rows = parseAgenda(ag.join('，')); rows.forEach(r => { if (r.title || r.time) out.push({ kind: 'event', r }); }); ag.length = 0; };
-  const eatFlush = () => { if (!eat.length) return; const m = estimateMeal(eat.join('，')); m.items.forEach(it => out.push({ kind: 'food', meal: m.meal, r: foodRow(it) })); if (m.water) out.push({ kind: 'water', ml: m.water }); eat.length = 0; };
+  const out = [], ag = [], eat = [], flush = () => { if (!ag.length) return; const rows = parseAgenda(ag.join('，')); const raw = ag.join('，'); rows.forEach(r => { if (r.title || r.time) out.push({ kind: 'event', r, src: rows.length > 1 ? r.title : raw }); }); ag.length = 0; };
+  const eatFlush = () => { if (!eat.length) return; const m = estimateMeal(eat.join('，')); const raw = eat.join('，'); m.items.forEach(it => out.push({ kind: 'food', meal: m.meal, r: foodRow(it), src: m.items.length > 1 ? it.name : raw })); if (m.water) out.push({ kind: 'water', ml: m.water, src: raw }); eat.length = 0; };
   normSay(text).split(/[，。；;！!？?\n]|然后|另外|还有就是/).map(x => x.trim()).filter(Boolean).forEach(c => {
     if (/^(帮我)?(记住|记一下|记下来|备忘)[:：]?/.test(c)) { flush(); const t = c.replace(/^(帮我)?(记住|记一下|记下来|备忘)[:：]?/, ''); if (t) out.push({ kind: 'mem', tier: 'core', text: t }); return; }
     if (/疼|痛|酸|不舒服|扭到|扭了|拉伤|发麻/.test(c) && BODY_RE.test(c) && !(WHEN_RE.test(c) && /去|看|约|诊|医院|复查|按摩|提醒/.test(c))) { flush(); const p = c.match(BODY_RE)[1]; out.push({ kind: 'body', part: BODY_MAP[p] || p, note: c }); return; }
     if ((/吃了|喝了|喝掉|吃完/.test(c) || (/吃的|喝的|早餐|午餐|晚餐|早饭|午饭|晚饭|加餐/.test(c) && !/点|提醒|约|和.+一起/.test(c)) || (eat.length && !WHEN_RE.test(c) && !estimateOne(c).unknown)) && !/明|后天|要吃|去吃/.test(c)) { flush(); eat.push(c); return; }
     eatFlush();
     if (WHEN_RE.test(c) || ag.length) { ag.push(c); return; }
-    const w = waterMl(c); if (w) { out.push({ kind: 'water', ml: w }); return; }
+    const w = waterMl(c); if (w) { out.push({ kind: 'water', ml: w, src: c }); return; }
     out.push({ kind: 'mem', tier: /喜欢|讨厌|不吃|过敏|生日|住在|属于/.test(c) ? 'core' : 'daily', text: c });
   });
   flush(); eatFlush(); return out;
 }
-const KIND = { event: ['日程', 'cal'], food: ['饮食', 'bowl'], water: ['饮水', 'drop'], mem: ['备忘', 'mem'], body: ['身体状况', 'pulse'] };
-const rowTitle = x => x.kind === 'event' ? x.r.title || '日程' : x.kind === 'food' ? x.r.name : x.kind === 'water' ? `${x.ml} ml` : x.kind === 'body' ? `${x.part}部不适` : x.text;
+const KIND = { event: ['日程', 'cal'], food: ['饮食', 'bowl'], water: ['饮水', 'drop'], mem: ['备忘', 'mem'], body: ['身体', 'pulse'] };
+const rowTitle = x => x.kind === 'event' ? x.r.title || '日程' : x.kind === 'food' ? x.r.name : x.kind === 'water' ? `${x.ml} ml` : x.kind === 'body' ? (x.part === '其他' ? '身体不适' : `${x.part}部不适`) : x.text || '备忘';
+/* 分错了可以自己改类别：用这一项的原话按新类别重新填一遍 */
+function toKind(x, kind) {
+  const src = (x.src || (x.kind === 'mem' ? x.text : x.kind === 'body' ? x.note : x.kind === 'water' ? `喝水 ${x.ml} ml` : rowTitle(x)) || '').trim();
+  if (kind === 'event') { const r = (src && parseAgenda(src)[0]) || { date: today(), time: '', end: '', repeat: 'once', days: [], remind: 10, note: '' }; r.title = r.title || src; return { kind, r, src }; }
+  if (kind === 'food') { const m = src ? estimateMeal(src) : { items: [], meal: mealOf('') }, it = m.items[0]; return { kind, meal: m.meal, r: it ? foodRow(it) : { name: src, g: null, kcal: '', p: '', unknown: true }, src }; }
+  if (kind === 'water') return { kind, ml: waterMl(src) || 250, src };
+  if (kind === 'body') { const p = (src.match(BODY_RE) || [])[1]; return { kind, part: BODY_MAP[p] || p || '其他', note: src, src }; }
+  return { kind: 'mem', tier: 'daily', text: src, src };
+}
 const rowSub = x => x.kind === 'event' ? [x.r.repeat === 'once' ? cnDate(x.r.date) : repeatText(x.r), x.r.time ? x.r.time + (x.r.end ? '–' + x.r.end : '') : '全天', remindName(+x.r.remind)].join(' · ') : x.kind === 'food' ? (x.r.unknown ? '食物库中没有，请填写热量' : `${MEAL_NAME[x.meal]} · 约 ${x.r.kcal} 千卡`) : x.kind === 'water' ? '计入今日饮水' : x.kind === 'mem' ? `${TIERS[x.tier]}记忆` : x.note;
 function openVoice(text, plain) { modal = { kind: 'voice', text, plain, rows: plain ? [] : classifyLocal(text), open: -1 }; drawModal(); }
 function voiceHtml() {
   const M = modal; const ed = (x, k) => x.kind === 'event' ? eventFields(x.r, k)
-    : x.kind === 'food' ? `<div class="ag-grid three"><label>克数<input type="number" inputmode="numeric" data-vr="${k}" data-f="g" value="${x.r.g ?? ''}"></label><label>千卡<input type="number" inputmode="numeric" data-vr="${k}" data-f="kcal" value="${x.r.kcal}"></label><label>蛋白 g<input type="number" inputmode="decimal" data-vr="${k}" data-f="p" value="${x.r.p}"></label></div>`
+    : x.kind === 'food' ? `<div class="tin"><input type="text" data-vr="${k}" data-f="name" value="${esc(x.r.name)}" placeholder="食物名称" aria-label="食物名称"></div><div class="seg2">${['b', 'l', 'd', 's'].map(m => `<button class="chip ${x.meal === m ? 'on' : ''}" data-act="vMeal" data-r="${k}" data-k="${m}">${MEAL_NAME[m]}</button>`).join('')}</div><div class="ag-grid three"><label>克数<input type="number" inputmode="numeric" data-vr="${k}" data-f="g" value="${x.r.g ?? ''}"></label><label>千卡<input type="number" inputmode="numeric" data-vr="${k}" data-f="kcal" value="${x.r.kcal}"></label><label>蛋白 g<input type="number" inputmode="decimal" data-vr="${k}" data-f="p" value="${x.r.p}"></label></div>`
     : x.kind === 'water' ? `<div class="ag-grid"><label>毫升<input type="number" inputmode="numeric" data-vr="${k}" data-f="ml" value="${x.ml}"></label></div>`
     : x.kind === 'mem' ? `<div class="seg2">${Object.keys(TIERS).filter(t => t !== 'stage').map(t => `<button class="chip ${x.tier === t ? 'on' : ''}" data-act="vTier" data-r="${k}" data-k="${t}">${TIERS[t]}</button>`).join('')}</div><textarea class="ta" rows="2" data-vr="${k}" data-f="text">${esc(x.text)}</textarea>`
-    : `<textarea class="ta" rows="2" data-vr="${k}" data-f="note">${esc(x.note)}</textarea>`;
+    : `<div class="seg2">${DISCOMFORT_PARTS.map(p => `<button class="chip ${x.part === p ? 'on' : ''}" data-act="vPart" data-r="${k}" data-k="${p}">${p}</button>`).join('')}</div><textarea class="ta" rows="2" data-vr="${k}" data-f="note">${esc(x.note)}</textarea>`;
   return `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop><div class="spread"><b>${M.plain ? '转文字' : '识别结果'}</b><button class="btn ghost small" data-act="closeModal">取消</button></div>
     <div class="vsrc"><small>原话</small><textarea id="vText" rows="${M.plain ? 5 : 2}">${esc(M.text)}</textarea><div class="row wrap">${Rec.path ? `<button class="btn ghost small ib" data-act="vPlay">${I.play}播放录音</button>` : ''}<button class="btn ghost small ib" data-act="vAgain">${I.mic}重录</button>${M.plain ? `<button class="btn ghost small ib" data-act="vCopy">${I.copy}复制</button>` : ''}<button class="btn ${M.plain ? 'go' : 'ghost'} small ib" data-act="vParse">${I.rep}${M.plain ? '识别并归类' : '重新识别'}</button></div></div>
-    ${M.rows.map((x, k) => `<div class="vrow ${M.open === k ? 'open' : ''}"><div class="vh"><button class="vmain" data-act="vOpen" data-r="${k}"><i>${I[KIND[x.kind][1]]}</i><span><small>${KIND[x.kind][0]}</small><b>${esc(rowTitle(x))}</b><em>${esc(rowSub(x))}</em></span></button><button class="vx" data-act="vRm" data-r="${k}" aria-label="移除">${I.x}</button></div>${M.open === k ? `<div class="ved">${ed(x, k)}</div>` : ''}</div>`).join('')}
-    ${!M.rows.length && !M.plain ? '<p class="muted">没有识别到内容，可以修改原话后重新识别。</p>' : ''}
+    ${M.rows.map((x, k) => `<div class="vrow ${M.open === k ? 'open' : ''}"><div class="vh"><button class="vmain" data-act="vOpen" data-r="${k}"><i>${I[KIND[x.kind][1]]}</i><span><small>${KIND[x.kind][0]}</small><b>${esc(rowTitle(x))}</b><em>${esc(rowSub(x))}</em></span></button><button class="vx" data-act="vRm" data-r="${k}" aria-label="移除">${I.x}</button></div>${M.open === k ? `<div class="ved"><div class="kinds" role="radiogroup" aria-label="类别">${Object.keys(KIND).map(n => `<button class="${x.kind === n ? 'on' : ''}" role="radio" aria-checked="${x.kind === n}" data-act="vKind" data-r="${k}" data-k="${n}">${I[KIND[n][1]]}<span>${KIND[n][0]}</span></button>`).join('')}</div>${ed(x, k)}</div>` : ''}</div>`).join('')}
+    ${!M.rows.length && !M.plain ? '<p class="muted">没有识别到内容。可以修改原话后重新识别，或手动添加。</p>' : ''}
+    ${M.plain ? '' : `<button class="btn ghost small" style="margin-top:10px" data-act="vAdd">${M.rows.length ? '添加一项' : '手动添加'}</button>`}
     ${M.rows.length ? `<button class="btn go block" style="margin-top:12px" data-act="vSave">${M.rows.length > 1 ? `全部保存（${M.rows.length}）` : '保存'}</button>` : ''}</div></div>`;
 }
 async function voiceSave() {
@@ -116,6 +129,10 @@ document.addEventListener('click', async e => {
   switch (el.dataset.act) {
     case 'vOpen': M.text = $('#vText').value; M.open = M.open === k ? -1 : k; drawModal(); break;
     case 'vRm': M.text = $('#vText').value; M.rows.splice(k, 1); M.open = -1; drawModal(); break;
+    case 'vKind': M.text = $('#vText').value; if (M.rows[k].kind !== el.dataset.k) M.rows[k] = toKind(M.rows[k], el.dataset.k); drawModal(); break;
+    case 'vMeal': M.rows[k].meal = el.dataset.k; drawModal(); break;
+    case 'vPart': M.rows[k].part = el.dataset.k; drawModal(); break;
+    case 'vAdd': M.text = $('#vText').value.trim(); M.rows.push(toKind({ src: M.rows.length ? ' ' : M.text }, 'mem')); M.open = M.rows.length - 1; drawModal(); break;
     case 'vTier': M.rows[k].tier = el.dataset.k; drawModal(); break;
     case 'vParse': { const t = $('#vText').value.trim(); if (t) openVoice(t); break; }
     case 'vAgain': modal = null; drawModal(); recStart('tap', t => openVoice(t, M.plain)); break;

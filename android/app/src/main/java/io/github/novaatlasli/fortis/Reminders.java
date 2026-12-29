@@ -9,9 +9,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
-import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -28,9 +28,11 @@ import org.json.JSONObject;
  */
 final class Reminders {
     static final int QUIET = 0, NORMAL = 1, STRONG = 2;
-    static final String FIRE = "io.github.novaatlasli.fortis.FIRE", HUSH = "io.github.novaatlasli.fortis.HUSH", STOP = "io.github.novaatlasli.fortis.STOP", SNOOZE = "io.github.novaatlasli.fortis.SNOOZE";
+    static final String FIRE = "io.github.novaatlasli.fortis.FIRE", HUSH = "io.github.novaatlasli.fortis.HUSH", STOP = "io.github.novaatlasli.fortis.STOP", SNOOZE = "io.github.novaatlasli.fortis.SNOOZE",
+        OLD_STOP = "io.github.novaatlasli.fortis.OLD_STOP", OLD_SNOOZE = "io.github.novaatlasli.fortis.OLD_SNOOZE";
     private static final int WINDOW = 60, LOG_MAX = 200;
-    private static final long LATE_OK = 60 * 60000L, HUSH_AFTER = 3 * 60000L, SNOOZE_MS = 10 * 60000L;
+    static final long HUSH_AFTER = 3 * 60000L;
+    private static final long LATE_OK = 60 * 60000L, SNOOZE_MS = 10 * 60000L;
     private static final Object LOCK = new Object();
 
     private Reminders() { }
@@ -59,13 +61,14 @@ final class Reminders {
     }
     static void remove(Context c, int id) {
         synchronized (LOCK) { save(c, without(read(c, "items"), id)); }
-        stop(c, id, null, null);
+        RingService.cancel(c, id); if (id >= 300 && id < 400) manager(c).cancel(slot("study"));
     }
     private static JSONArray without(JSONArray a, int id) { JSONArray out = new JSONArray(); for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && o.optInt("id") != id) out.put(o); } return out; }
     private static void save(Context c, JSONArray items) { prefs(c).edit().putString("items", items.toString()).commit(); arm(c, false); }
 
     /** 登记最近的一批。late 为真时（开机、换时区后），刚错过不到一小时的补发，更早的只记为未送达。 */
     static void arm(Context c, boolean late) {
+        if (late) RingService.recover(c);
         synchronized (LOCK) {
             AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
             for (String s : prefs(c).getString("armed", "").split(",")) if (!s.isEmpty()) am.cancel(fire(c, Integer.parseInt(s)));
@@ -107,39 +110,84 @@ final class Reminders {
 
     private static void show(Context c, JSONObject o, boolean late) {
         log(c, o, System.currentTimeMillis());
-        post(c, o.optInt("id"), o.optString("title"), (late ? "（延迟送达）" : "") + o.optString("body"), o.optInt("level", NORMAL), when(o), true);
+        try { if (late) o = new JSONObject(o.toString()).put("body", "（延迟送达）" + o.optString("body")); } catch (JSONException ignored) { }
+        if (o.optInt("level", NORMAL) == STRONG) { if (!RingService.start(c, o)) postStrong(c, o); } else post(c, o, o.optInt("level", NORMAL));
     }
 
-    static void post(Context c, int id, String title, String body, int level, long at, boolean alert) {
-        channels(c);
-        NotificationCompat.Builder b = new NotificationCompat.Builder(c, alert ? channel(level) : channel(QUIET))
-            .setSmallIcon(R.drawable.ic_stat_fortis).setColor(0xff1f3b52).setContentTitle(title).setContentText(body)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(open(c)).setAutoCancel(true).setWhen(at).setShowWhen(true)
-            .setPriority(level == QUIET || !alert ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH);
-        // 安卓 16 会把同一应用的多条通知自动合并，合并进去的不响、强提醒也不全屏；各自成组就不会被合并
-        b.setGroup("r-" + id).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL);
-        if (level == STRONG && alert) {
-            Intent full = new Intent(c, AlarmActivity.class).putExtra("id", id).putExtra("title", title).putExtra("body", body).putExtra("at", at).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
-            b.setCategory(NotificationCompat.CATEGORY_ALARM).setAutoCancel(false).setOngoing(true)
-                .setFullScreenIntent(PendingIntent.getActivity(c, id, full, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT), true)
-                .addAction(0, "停止", action(c, STOP, id, title, body)).addAction(0, "10 分钟后", action(c, SNOOZE, id, title, body));
-        } else b.setCategory(NotificationCompat.CATEGORY_REMINDER);
-        Notification n = b.build();
-        if (level == STRONG && alert) {
-            n.flags |= Notification.FLAG_INSISTENT; // 一直响到处理为止；三分钟后转为静默留在通知栏
-            alarmAt(c, System.currentTimeMillis() + HUSH_AFTER, action(c, HUSH, id, title, body));
+    /* ---------- 通知。每一类只占一条：日程和截止日期把没看的几条并在一起，其余新的替换旧的 ---------- */
+
+    private static final String[] TYPES = { "event", "deadline", "morning", "train", "stretch", "bed", "study", "plan", "app" };
+    private static int slot(String type) { for (int i = 0; i < TYPES.length; i++) if (TYPES[i].equals(type)) return 101 + i; return 101; }
+    private static boolean merges(String type) { return type.equals("event") || type.equals("deadline"); }
+    private static long keep(String type) { return merges(type) || type.equals("app") ? 0 : type.equals("study") ? 60 * 60000L : 3 * 60 * 60000L; } // 过时的自动消失
+
+    /** 普通和静默提醒，以及强提醒没处理时留下的一条。 */
+    static void post(Context c, JSONObject o, int level) {
+        String type = o.optString("type", "event"), title = o.optString("title"), body = o.optString("body"); int id = slot(type); long at = when(o);
+        JSONArray lines = new JSONArray();
+        try {
+            lines.put(new JSONObject().put("title", title).put("line", new SimpleDateFormat("HH:mm", Locale.US).format(new Date(at)) + "  " + title));
+            if (merges(type)) for (StatusBarNotification s : manager(c).getActiveNotifications()) {
+                if (s.getId() != id || s.getTag() != null) continue;
+                JSONArray old = new JSONArray(s.getNotification().extras.getString("fortis.lines", "[]"));
+                for (int i = 0; i < old.length() && lines.length() < 6; i++) if (!old.getJSONObject(i).optString("title").equals(title)) lines.put(old.getJSONObject(i));
+            }
+        } catch (JSONException | RuntimeException ignored) { }
+        NotificationCompat.Builder b = base(c, channel(c, level), title, body, at).setGroup("r-" + id).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(level == QUIET ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH);
+        android.os.Bundle x = new android.os.Bundle(); x.putString("fortis.lines", lines.toString()); b.addExtras(x);
+        if (lines.length() > 1) {
+            NotificationCompat.InboxStyle in = new NotificationCompat.InboxStyle().setBigContentTitle((type.equals("deadline") ? "截止日期" : "日程") + " · " + lines.length() + " 项");
+            for (int i = 0; i < lines.length(); i++) in.addLine(lines.optJSONObject(i).optString("line"));
+            b.setStyle(in).setNumber(lines.length());
         }
-        try { manager(c).notify(id, n); } catch (SecurityException ignored) { }
+        if (keep(type) > 0) b.setTimeoutAfter(keep(type));
+        send(c, id, b.build());
+    }
+    private static NotificationCompat.Builder base(Context c, String channel, String title, String body, long at) {
+        return new NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_stat_fortis).setColor(0xff1f3b52).setContentTitle(title).setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(open(c)).setAutoCancel(true).setWhen(at).setShowWhen(true);
+    }
+    private static void send(Context c, int id, Notification n) { try { manager(c).notify(id, n); } catch (SecurityException ignored) { } }
+
+    /** 响铃期间的通知。声音由 RingService 放，这里不带声音；loud 为真时允许系统弹横幅、在锁屏上全屏。 */
+    static Notification ringing(Context c, List<JSONObject> l, boolean loud) {
+        JSONObject o = l.isEmpty() ? new JSONObject() : l.get(l.size() - 1); String title = l.isEmpty() ? "提醒" : RingService.titles(l);
+        NotificationCompat.Builder b = base(c, channelRing(c, loud), title, o.optString("body"), l.isEmpty() ? System.currentTimeMillis() : when(o)).setAutoCancel(false).setOngoing(true).setGroup("r-ring").setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(loud ? NotificationCompat.PRIORITY_MAX : NotificationCompat.PRIORITY_LOW).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, "停止", action(c, STOP, 0)).addAction(0, "10 分钟后", action(c, SNOOZE, 0));
+        if (loud) b.setFullScreenIntent(PendingIntent.getActivity(c, RingService.NOTE, AlarmActivity.intent(c), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT), true);
+        return b.build();
     }
 
-    static void stop(Context c, int id, String title, String body) {
-        ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(action(c, HUSH, id, title, body));
-        manager(c).cancel(id);
-        AlarmActivity.close(id);
+    /** 备用：系统不让启动响铃服务时，仍用通知自己响。 */
+    static void postStrong(Context c, JSONObject o) {
+        int id = 200 + o.optInt("id") % 700; String j = o.toString();
+        NotificationManager m = manager(c); if (m.getNotificationChannel("strong") == null) {
+            NotificationChannel s = new NotificationChannel("strong", "强提醒（备用）", NotificationManager.IMPORTANCE_HIGH);
+            s.setSound(Tones.fallback(c, true), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            s.enableVibration(true); s.setVibrationPattern(new long[] { 0, 600, 400, 600, 1200 }); s.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC); m.createNotificationChannel(s);
+        }
+        PendingIntent stop = PendingIntent.getBroadcast(c, id, to(c, OLD_STOP).putExtra("id", id).putExtra("item", j), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT), later = PendingIntent.getBroadcast(c, id, to(c, OLD_SNOOZE).putExtra("id", id).putExtra("item", j), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = base(c, "strong", o.optString("title"), o.optString("body"), when(o)).setGroup("r-" + id).setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).setTimeoutAfter(HUSH_AFTER).addAction(0, "停止", stop).addAction(0, "10 分钟后", later).build();
+        n.flags |= Notification.FLAG_INSISTENT; send(c, id, n);
     }
-    static void snooze(Context c, int id, String title, String body) {
-        stop(c, id, title, body);
-        try { put(c, new JSONObject().put("id", 1000 + id % 900).put("at", System.currentTimeMillis() + SNOOZE_MS).put("title", title).put("body", body).put("level", STRONG).put("type", "snooze")); } catch (JSONException ignored) { }
+    static void answer(Context c, Intent i, boolean later) { manager(c).cancel(i.getIntExtra("id", 0)); if (later) try { again(c, new JSONObject(i.getStringExtra("item"))); } catch (JSONException | RuntimeException ignored) { } }
+
+    /** 十分钟后再响。编号从 1000 起找一个没用到的，几条一起推迟也不会互相盖掉。 */
+    static void again(Context c, JSONObject o) {
+        try { synchronized (LOCK) {
+            JSONArray a = read(c, "items"); java.util.Set<Integer> used = new java.util.HashSet<>(); for (int i = 0; i < a.length(); i++) used.add(a.getJSONObject(i).optInt("id"));
+            int id = 1000 + o.optInt("id") % 900; while (used.contains(id)) id = id < 1899 ? id + 1 : 1000;
+            put(c, new JSONObject().put("id", id).put("at", System.currentTimeMillis() + SNOOZE_MS).put("title", o.optString("title")).put("body", o.optString("body").replace("（延迟送达）", "")).put("level", STRONG).put("type", o.optString("type", "event")));
+        } } catch (JSONException ignored) { }
+    }
+    static void leave(Context c, JSONObject o) { post(c, o, QUIET); }
+
+    /** 三分钟后转静默，由系统闹钟触发，应用被关掉也有效。 */
+    static void hushAt(Context c, boolean on) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE); PendingIntent pi = action(c, HUSH, 0); if (!on) { am.cancel(pi); return; } long t = System.currentTimeMillis() + HUSH_AFTER;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi); else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi);
     }
 
     private static void log(Context c, JSONObject o, long real) {
@@ -153,26 +201,35 @@ final class Reminders {
     static JSONArray log(Context c) { return read(c, "log"); }
     static int armed(Context c) { String s = prefs(c).getString("armed", ""); return s.isEmpty() ? 0 : s.split(",").length; }
 
-    private static void alarmAt(Context c, long t, PendingIntent pi) {
-        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi); else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi);
-    }
     private static NotificationManager manager(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
     private static PendingIntent fire(Context c, int id) { return PendingIntent.getBroadcast(c, id, new Intent(c, ReminderReceiver.class).setAction(FIRE).addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
-    private static PendingIntent action(Context c, String a, int id, String title, String body) { return PendingIntent.getBroadcast(c, id, new Intent(c, ReminderReceiver.class).setAction(a).addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra("id", id).putExtra("title", title).putExtra("body", body), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
+    private static Intent to(Context c, String a) { return new Intent(c, ReminderReceiver.class).setAction(a).addFlags(Intent.FLAG_RECEIVER_FOREGROUND); }
+    private static PendingIntent action(Context c, String a, int id) { return PendingIntent.getBroadcast(c, id, to(c, a), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
     private static PendingIntent open(Context c) { return PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); }
 
-    private static String channel(int level) { return level == STRONG ? "strong" : level == QUIET ? "quiet" : "normal"; }
-    private static void channels(Context c) {
+    /* ---------- 通知类别。安卓不许改已有类别的铃声，所以普通提醒的类别名里带上铃声，换铃声就是换一个类别 ---------- */
+
+    private static String channel(Context c, int level) {
         NotificationManager m = manager(c);
-        if (m.getNotificationChannel("strong") != null) return;
-        NotificationChannel q = new NotificationChannel("quiet", "静默提醒", NotificationManager.IMPORTANCE_LOW);
-        NotificationChannel n = new NotificationChannel("normal", "普通提醒", NotificationManager.IMPORTANCE_HIGH);
-        n.enableVibration(true); n.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        NotificationChannel s = new NotificationChannel("strong", "强提醒", NotificationManager.IMPORTANCE_HIGH);
-        Uri tone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-        s.setSound(tone, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-        s.enableVibration(true); s.setVibrationPattern(new long[] { 0, 600, 400, 600, 1200 }); s.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        m.createNotificationChannel(q); m.createNotificationChannel(n); m.createNotificationChannel(s);
+        if (level != NORMAL) { if (m.getNotificationChannel("quiet") == null) m.createNotificationChannel(new NotificationChannel("quiet", "静默提醒", NotificationManager.IMPORTANCE_LOW)); return "quiet"; }
+        String tone = Tones.get(c, false), id = "normal-" + Integer.toHexString(tone.hashCode());
+        if (m.getNotificationChannel(id) == null) {
+            NotificationChannel n = new NotificationChannel(id, "普通提醒", NotificationManager.IMPORTANCE_HIGH); Uri u = Tones.uri(c, tone);
+            n.setSound(u != null ? u : Tones.fallback(c, false), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            n.enableVibration(true); n.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC); m.createNotificationChannel(n);
+        }
+        return id;
     }
+    private static String channelRing(Context c, boolean loud) {
+        String id = loud ? "ring" : "ring-low"; NotificationManager m = manager(c); if (m.getNotificationChannel(id) != null) return id;
+        NotificationChannel n = new NotificationChannel(id, loud ? "强提醒" : "强提醒（使用手机时）", loud ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_LOW);
+        n.setSound(null, null); n.enableVibration(false); n.setBypassDnd(true); n.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC); m.createNotificationChannel(n); return id;
+    }
+    /** 换铃声或升级后，删掉不用的类别；0.4.0 以前的通知组件已经移除，它留下的数据和通知一并清掉。 */
+    static void tidy(Context c) {
+        NotificationManager m = manager(c); String now = channel(c, NORMAL); channel(c, QUIET); channelRing(c, true); channelRing(c, false);
+        for (NotificationChannel n : m.getNotificationChannels()) { String id = n.getId(); if (id.equals("normal") || id.equals("default") || (id.startsWith("normal-") && !id.equals(now)) || (id.equals("strong") && !prefs(c).getBoolean("tidied", false))) m.deleteNotificationChannel(id); }
+        if (!prefs(c).getBoolean("tidied", false)) { for (int i = 1; i <= 4; i++) m.cancel(i); c.getSharedPreferences("NOTIFICATION_STORE", Context.MODE_PRIVATE).edit().clear().commit(); prefs(c).edit().putBoolean("tidied", true).commit(); }
+    }
+    static JSONArray channelState(Context c) throws JSONException { JSONArray a = new JSONArray(); for (NotificationChannel n : manager(c).getNotificationChannels()) a.put(new JSONObject().put("name", String.valueOf(n.getName())).put("on", n.getImportance())); return a; }
 }

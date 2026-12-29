@@ -44,14 +44,11 @@ function scheduleAgenda() { return remindWait || (remindWait = new Promise(r => 
 function runSchedule() { remindJob = remindJob.then(doSchedule).catch(e => { try { Errs.add('提醒没有排上：' + (e && e.message)); } catch (x) {} }); return remindJob; }
 const localIso = ts => { const d = new Date(ts); return `${ymd(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
 async function doSchedule() {
-  const nat = N.P('Reminders'), ln = N.P('LocalNotifications'); if (!nat || !ln) return;
+  const nat = N.P('Reminders'); if (!nat) return;
   const lg = await nat.log().catch(() => ({ list: [] })), sent = new Set(lg.list.filter(x => x.real && x.key).map(x => x.key + '|' + x.at)); // 已经响过的提前提醒，不再补一条准时的
   const now = Date.now(), list = buildReminders(now, REMIND_DAYS, sent); S.remindTz = new Date().getTimezoneOffset(); S.agendaDay = today();
   const first = !S.askedNotify; if (list.length && first) { S.askedNotify = 1; Store.put(S); await N.permission(); } // 只在第一次申请；之后由“权限”里进系统设置
-  if (!S.remindNative) { // 0.4.0 以前交给通知插件的，全部撤掉，免得响两次
-    const old = new Set([1, 2, 3, 4, ...(S.agendaNids || [])]); try { ((await ln.getPending()).notifications || []).forEach(n => old.add(n.id)); } catch (e) {}
-    await ln.cancel({ notifications: [...old].map(id => ({ id })) }).catch(() => {}); delete S.agendaNids; S.remindNative = 1;
-  }
+  delete S.agendaNids; delete S.remindNative; // 0.4.0 的旧提醒组件已从安装包里移除，它排的提醒不会再响
   if (list.length) list.push({ at: now + (REMIND_DAYS + 1) * 864e5, title: '提醒即将中断', body: '已超过 30 天未打开 Fortis，打开一次即可恢复提醒。', type: 'app', level: 1, key: 'app' });
   const used = new Set(), idOf = k => { let h = 2166136261; for (const c of k) h = Math.imul(h ^ c.codePointAt(0), 16777619); h = 2000 + ((h >>> 0) % 1000000000); while (used.has(h)) h++; used.add(h); return h; }; // 同一件事编号不变，新的不会盖掉没看的旧通知
   // 交给外壳的是当地时间，换时区后外壳自己重算；开机、更新应用后也由外壳重排
@@ -64,8 +61,9 @@ function remindStale() { return S.agendaDay !== today() || S.remindTz !== new Da
 /* ---------- 提醒设置 ---------- */
 function remindSettings() {
   const st = S.settings;
-  return `<section class="sheet"><h2>提醒</h2><p class="muted">静默只在通知栏显示；普通响铃一次；强提醒全屏显示并持续响铃。单个日程可以另设。</p>
+  return `<section class="sheet"><h2>提醒</h2><p class="muted">静默只在通知栏显示；普通响铃一次；强提醒全屏显示并持续响铃，使用闹钟音量，手机静音或免打扰时也会响。单个日程可以另设。</p>
     ${REMIND_TYPES.map(([k, n, base]) => { const off = base && st.reminders[k] === false, l = levelOf(k); return `<div class="lvr"><span>${n}</span><div class="lv3 s">${base ? `<button type="button" class="${off ? 'on' : ''}" data-act="rLevel" data-k="${k}" data-v="-1">关</button>` : ''}${['静默', '普通', '强'].map((t, i) => `<button type="button" class="${!off && l === i ? 'on' : ''}" data-act="rLevel" data-k="${k}" data-v="${i}">${t}</button>`).join('')}</div></div>`; }).join('')}
+    ${N.isNative ? `<button class="navrow" data-act="tone" data-k="normal"><span>普通提醒铃声</span>${I.next}</button><button class="navrow" data-act="tone" data-k="strong"><span>强提醒铃声</span>${I.next}</button>` : ''}
     <div class="row wrap" style="margin-top:12px"><button class="btn ghost small ib" data-act="rLog">${I.later}提醒记录</button><button class="btn ghost small ib" data-act="alarmSet">${I.bell}设 ${st.wake} 起床闹钟</button></div></section>`;
 }
 const fmtMs = ts => { const d = new Date(ts); return `${shortDate(ymd(d))} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
@@ -75,11 +73,28 @@ document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   if (el.dataset.act === 'rLevel') { const k = el.dataset.k, v = +el.dataset.v; if (k in S.settings.reminders) S.settings.reminders[k] = v >= 0; if (v >= 0) (S.settings.levels = S.settings.levels || {})[k] = v; save(); scheduleAgenda(); render(); if (v === 2) fullScreenAsk(); }
   else if (el.dataset.act === 'rLog') { modal = { kind: 'rlog', list: await remindLog() }; drawModal(); }
+  else if (el.dataset.act === 'tone') toneOpen(el.dataset.k);
+  else if (el.dataset.act === 'toneSet') toneSet(el.dataset.id);
+  else if (el.dataset.act === 'toneFile') toneFile();
+  else if (el.dataset.act === 'ovOpen') { modal = null; drawModal(); N.openSettings('overlay'); Base.diag = null; }
   else if (el.dataset.act === 'fsOpen') { modal = null; drawModal(); const nat = N.P('Reminders'); if (nat) nat.openFullScreen(); }
 });
-/* 用到强提醒时才申请全屏通知 */
-async function fullScreenAsk() { const nat = N.P('Reminders'); if (!nat) return; try { if (!(await nat.canFullScreen()).ok) { modal = { kind: 'fs' }; drawModal(); } } catch (e) {} }
+/* 用到强提醒时才申请：先悬浮窗（免打扰时也能显示），再是安卓 14 起的全屏通知。拒绝过就不再追问，权限页里随时能开 */
+async function fullScreenAsk() {
+  const nat = N.P('Reminders'); if (!nat) return; const d = await N.diag(); if (!d) return;
+  if (!d.overlay && !S.askedOverlay) { S.askedOverlay = 1; save(); modal = { kind: 'ov' }; drawModal(); return; }
+  if (!d.overlay && !d.fullScreen && !S.askedFull) { S.askedFull = 1; save(); modal = { kind: 'fs' }; drawModal(); }
+}
+
+/* ---------- 铃声 ---------- */
+const TONE_FROM = { app: 'Fortis', file: '我的文件', system: '手机自带' };
+async function toneOpen(kind) { const nat = N.P('Reminders'); if (!nat) return; toneOn = true; modal = { kind: 'tone', k: kind, list: null }; drawModal(); try { const r = await nat.tones({ kind }); if (modal && modal.kind === 'tone' && modal.k === kind) { modal.list = r.list; modal.now = r.now; drawModal(); } } catch (e) { toast(e.message); } }
+async function toneSet(id) { const M = modal, nat = N.P('Reminders'); M.now = id; document.querySelectorAll('[data-act=toneSet]').forEach(b => { const on = b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); try { await nat.setTone({ kind: M.k, id }); await nat.playTone({ kind: M.k, id }); } catch (e) { toast(e.message); } }
+async function toneFile() { const nat = N.P('Reminders'), k = modal.k; try { const r = await nat.pickTone(); if (!r.id) return; await nat.setTone({ kind: k, id: r.id }); await toneOpen(k); nat.playTone({ kind: k, id: r.id }).catch(() => {}); } catch (e) { toast(e.message); } }
 const remindModals = {
   rlog: () => `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop><div class="spread"><b>提醒记录</b><button class="btn ghost small" data-act="closeModal">关闭</button></div>${modal.list.length ? modal.list.map(x => `<div class="kvr"><span>${fmtMs(x.at)}　${esc(x.title)}</span><b class="${lateText(x) === '准时' ? '' : 'warn-t'}">${lateText(x)}</b></div>`).join('') : '<p class="muted">暂无记录</p>'}</div></div>`,
+  tone: () => `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop><div class="spread"><b>${modal.k === 'strong' ? '强提醒铃声' : '普通提醒铃声'}</b><button class="btn ghost small" data-act="closeModal">完成</button></div>
+    ${!modal.list ? '<p class="muted">正在读取</p>' : ['app', 'file', 'system'].map(f => { const L = modal.list.filter(x => x.from === f); return L.length || (f === 'file' && modal.k === 'strong') ? `<h3 class="grp">${TONE_FROM[f]}</h3><div class="group">${L.map(x => `<button class="navrow pick ${x.id === modal.now ? 'on' : ''}" data-act="toneSet" data-id="${esc(x.id)}" aria-pressed="${x.id === modal.now}"><span>${esc(x.name)}</span>${I.ok}</button>`).join('')}${f === 'file' ? `<button class="navrow" data-act="toneFile"><span>从文件选择</span>${I.next}</button>` : ''}</div>` : ''; }).join('')}</div></div>`,
+  ov: () => `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><b>允许悬浮窗</b><p>用于显示强提醒：锁屏时全屏显示，使用手机时在屏幕上方显示。免打扰开启时同样有效。未允许时，强提醒仍会响铃。</p><button class="btn go block" data-act="ovOpen">前往设置</button><button class="btn ghost block" style="margin-top:8px" data-act="closeModal">暂不</button></div></div>`,
   fs: () => `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><b>允许全屏通知</b><p>强提醒需要在锁屏上全屏显示。未允许时，强提醒仍会持续响铃，只是不会全屏。</p><button class="btn go block" data-act="fsOpen">前往设置</button><button class="btn ghost block" style="margin-top:8px" data-act="closeModal">暂不</button></div></div>`,
 };

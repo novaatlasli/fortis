@@ -24,5 +24,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(RemindersPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        getBridge().getWebView().setVerticalScrollBarEnabled(false); getBridge().getWebView().setHorizontalScrollBarEnabled(false); // 系统画的灰白滚动条
     }
 }

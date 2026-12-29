@@ -22,9 +22,11 @@ const N = (() => {
 
   /* ask 为 false 时只看状态，不弹系统窗口 */
   async function permission(ask) {
-    const ln = P('LocalNotifications'); if (!ln) return false;
-    try { let p = await ln.checkPermissions(); if (p.display !== 'granted' && ask !== false) p = await ln.requestPermissions(); return p.display === 'granted'; } catch (e) { return false; }
+    const r = P('Reminders'); if (!r) return false;
+    try { let p = await r.notifyState(); if (!p.ok && ask !== false) p = await r.askNotify(); return p.ok; } catch (e) { return false; }
   }
+  /* 手机上走系统剪贴板；网页自己的复制要求紧跟着点按，先查数据再复制会被拒绝 */
+  async function copy(text) { const f = P('FortisNative'); if (f) return f.copy({ text }); return navigator.clipboard.writeText(text); }
   /* 计时类提醒：按绝对时刻，换时区不变。type 决定强度 */
   async function notifyAt(id, when, title, body, type) {
     const r = P('Reminders'); if (!r || !(await permission(false))) return;
@@ -86,5 +88,5 @@ const N = (() => {
 
   /* 导出的备份没有加密，分享完下次打开就清掉 */
   function cleanShare() { const fs = P('Filesystem'); if (fs) fs.rmdir({ path: 'share', directory: 'CACHE', recursive: true }).catch(() => {}); }
-  return { bars, cleanShare, P, isNative, restore, persist, scrubLegacy, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
+  return { bars, copy, cleanShare, P, isNative, restore, persist, scrubLegacy, notifyAt, cancel, keepAwake, setAlarm, widget, buzz, checkUpdate, bootOk, resetBundle, exportFile, onResume, onPause, onBack, exitApp, permission, diag, openSettings };
 })();

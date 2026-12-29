@@ -33,14 +33,25 @@ function diagRows() {
   const d = Base.diag || {}, yes = (v, a, b) => v === undefined ? '' : v ? a : b;
   const db = Store.mode === 'db' ? `正常，${(DB.info.bytes / 1048576).toFixed(1)} MB，备份 ${DB.info.backups} 份` : `没有打开：${Store.note}`;
   const voice = { none: '不可用', web: '浏览器', nofile: '未下载', downloading: '下载中', importing: '导入中', loading: '加载中', ready: `已就绪${Voice.loadMs ? `，加载 ${(Voice.loadMs / 1000).toFixed(1)} 秒` : ''}`, error: '出错：' + Voice.err }[Voice.state];
-  return [['手机', d.phone], ['系统', d.android ? `安卓 ${d.android}（${d.sdk}）` : ''], ['版本', `应用 ${APP_VERSION}，安装包 ${d.shell || ''}（${d.build || ''}）`], ['网页组件', d.webview], ['内存', d.ramGb ? `${d.ramGb} GB，剩余空间 ${d.freeGb} GB` : ''],
-    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制')], ['数据库', db], ['离线语音', voice], ['系统动画', d.anim === undefined ? '' : d.anim ? '已开启' : '已关闭']].filter(r => r[1]);
+  return [['手机', d.phone], ['系统', d.android ? `安卓 ${d.android}（${d.sdk}）${d.rom ? '，' + d.rom : ''}` : ''], ['版本', `应用 ${APP_VERSION}，安装包 ${d.shell || ''}（${d.build || ''}）`], ['网页组件', d.webview], ['内存', d.ramGb ? `${d.ramGb} GB，剩余空间 ${d.freeGb} GB` : ''],
+    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制') + (d.battery !== undefined && S.settings.bgOk ? '（已手动设置后台运行）' : '')], ['悬浮窗', yes(d.overlay, '已允许', '未允许')], ['闹钟音量', d.alarmMax ? `${d.alarmVol}/${d.alarmMax}` : ''], ['免打扰', d.dnd ? (d.dnd > 1 ? '开启' : '关闭') : ''], ['数据库', db], ['离线语音', voice], ['系统动画', d.anim === undefined ? '' : d.anim ? '已开启' : '已关闭']].filter(r => r[1]);
 }
+/* 各家系统的后台限制没有公开接口，应用只读得到电池优化这一项，其余由用户照着步骤打开后自己确认 */
+const BG_GUIDE = [
+  [/huawei|honor/, true, ['设置 → 应用和服务 → 应用启动管理，找到 Fortis，关闭自动管理，打开“允许自启动”“允许关联启动”“允许后台活动”。', '设置 → 通知和状态栏 → Fortis，关闭“静默通知”；需要在免打扰时收到普通提醒的，打开“允许打扰”。']],
+  [/xiaomi|redmi|poco/, true, ['长按 Fortis 图标 → 应用信息，打开“自启动”，“省电策略”选“无限制”。', '应用信息 → 权限管理 → 其他权限，打开“锁屏显示”和“后台弹出界面”。']],
+  [/oppo|realme|oneplus/, true, ['长按 Fortis 图标 → 应用信息 → 耗电管理，打开“允许自启动”和“允许后台行为”。', '应用信息 → 通知管理，打开“锁屏通知”和“横幅通知”。']],
+  [/vivo|iqoo/, true, ['长按 Fortis 图标 → 应用信息 → 权限，打开“自启动”“锁屏显示”“后台弹出界面”。', '设置 → 电池 → 后台耗电管理，Fortis 选“允许后台高耗电”。']],
+  [/samsung/, false, ['长按 Fortis 图标 → 应用程序信息 → 电池，选“不受限制”。']],
+  [/./, false, ['在系统设置的应用信息里，把 Fortis 的电池用量设为“不受限制”。']],
+];
+const bgGuide = () => { const d = Base.diag || {}; return BG_GUIDE.find(g => g[0].test(`${d.maker || ''} ${d.brand || ''} `)); };
+const bgOk = () => { const d = Base.diag || {}; return !!d.battery && !bgGuide()[1] || !!S.settings.bgOk; };
 /* 用到时才申请；这里能看到每项的用途和状态 */
 function permSettings() {
   if (!N.isNative) return ''; const d = Base.diag || {};
-  const L = [['通知', '日程和训练提醒', d.notify, 'notify'], ['准时提醒', '按设定时刻发出', d.exact, 'app'], ['后台运行', '避免提醒被系统拦截', d.battery, 'battery'], ['麦克风', '仅在录音时使用', d.mic, 'app'], ['全屏通知', '强提醒在锁屏显示', d.fullScreen, 'full']];
-  return `<section class="sheet"><h2>权限</h2>${L.map(([n, u, ok, p]) => `<div class="kvr"><span class="pn"><b>${n}</b><small>${u}</small></span>${ok ? '<b class="okc">已允许</b>' : `<button class="btn ghost small" data-act="sysOpen" data-p="${p}">设置</button>`}</div>`).join('')}</section>`;
+  const L = [['通知', '日程和训练提醒', d.notify, 'notify'], ['准时提醒', '按设定时刻发出', d.exact, 'app'], ['后台运行', '避免提醒被系统拦截', bgOk(), 'bg'], ['悬浮窗', '强提醒显示在屏幕上，免打扰时也有效', d.overlay, 'overlay'], ['麦克风', '仅在录音时使用', d.mic, 'app'], ['全屏通知', '没有悬浮窗权限时，强提醒靠它在锁屏显示', d.fullScreen, 'full']];
+  return `<section class="sheet"><h2>权限</h2>${L.map(([n, u, ok, p]) => `<div class="kvr"><span class="pn"><b>${n}</b><small>${u}</small></span>${ok ? (p === 'bg' ? '<button class="btn ghost small" data-act="sysOpen" data-p="bg">已完成</button>' : '<b class="okc">已允许</b>') : `<button class="btn ghost small" data-act="sysOpen" data-p="${p}">设置</button>`}</div>`).join('')}</section>`;
 }
 function diagSettings() {
   if (!N.isNative) return '';
@@ -53,6 +64,8 @@ async function diagText() {
   const errs = Errs.list().slice(-5).map(([t, m]) => `${new Date(t).toLocaleString('zh-CN')} ${m}`);
   const mig = DB.ok && await DB.getKv('migrated'); const rows = diagRows(); if (mig) rows.push(['旧数据', `已迁移 ${mig.days} 天`]);
   const lg = (await remindLog(12)).map(x => `${fmtMs(x.at)} ${lateText(x)} ${LEVELS[x.level]}`); if (lg.length) rows.push(['提醒记录', '\n' + lg.join('\n')]);
+  const rg = (Base.diag.rings || []).map(x => `${fmtMs(x.t)} ${x.mode}${x.shown ? '' : '（未显示）'} ${x.sound ? '有声' : '无声'} 音量 ${x.vol}${x.dnd ? ' 免打扰' : ''}`); if (rg.length) rows.push(['强提醒', '\n' + rg.join('\n')]);
+  if (Base.diag.channels) rows.push(['通知类别', Base.diag.channels.map(c => `${c.name} ${c.on}`).join('，')]);
   return ['Fortis 诊断信息 ' + new Date().toLocaleString('zh-CN'), ...rows.map(r => r.join('：')), errs.length ? '最近的错误：\n' + errs.join('\n') : '最近的错误：无'].join('\n');
 }
 
@@ -105,6 +118,13 @@ const baseModals = {
       <button class="btn go block" data-act="pullDo">用云端的替换本机</button>${modal.choose ? '<button class="btn ghost block" style="margin-top:8px" data-act="pushDo">用本机的覆盖云端</button>' : ''}
       <button class="btn ghost block" style="margin-top:8px" data-act="closeModal">取消</button></div></div>`;
   },
+  bg() {
+    const d = Base.diag || {}, g = bgGuide(); return `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop><div class="spread"><b>后台运行</b><button class="btn ghost small" data-act="closeModal">关闭</button></div>
+      <p>系统会限制不常用的应用，导致提醒迟到或不响。按下面的步骤打开后，点“已完成设置”。</p>
+      <ol class="steps">${g[2].map(x => `<li>${x}</li>`).join('')}</ol><p class="muted">菜单名称可能因系统版本略有不同。</p>
+      <button class="btn go block" data-act="bgGo">前往设置</button>${d.battery ? '' : '<button class="btn ghost block" style="margin-top:8px" data-act="sysOpen" data-p="battery">关闭电池优化</button>'}
+      <button class="btn ghost block" style="margin-top:8px" data-act="bgDone">已完成设置</button></div></div>`;
+  },
   text() {
     return `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><div class="spread"><b>诊断信息</b><button class="btn ghost small" data-act="closeModal">关闭</button></div>
       <p class="muted">长按文字全选并复制。</p><textarea readonly rows="12" class="ta" style="font-size:12px">${esc(modal.txt)}</textarea></div></div>`;
@@ -145,9 +165,11 @@ document.addEventListener('click', async e => {
     case 'syncPull': pullOpen(false); break;
     case 'pullDo': { modal = null; drawModal(); toast('正在恢复'); try { const n = await Sync.hold(async () => { const t = S.settings.syncToken, s = await Sync.pullPlain(S); S = migrate(s); S.settings.syncToken = t; S.lastSync = Date.now(); Store.put(S); await Store.flush(); return Sync.pullPrivate(S); }); scheduleAgenda(); render(); toast(n ? '已恢复，记忆已合并' : '已恢复'); } catch (err) { toast(err.message || '恢复失败'); } break; }
     case 'pushDo': modal = null; drawModal(); syncTap({ overwrite: true }); break;
-    case 'diagCopy': { const txt = await diagText(); try { await navigator.clipboard.writeText(txt); toast('已复制，可以粘贴到微信'); } catch (err) { modal = { kind: 'text', txt }; drawModal(); } break; }
+    case 'diagCopy': { const txt = await diagText(); try { await N.copy(txt); toast('已复制，可以粘贴到微信'); } catch (err) { modal = { kind: 'text', txt }; drawModal(); } break; }
+    case 'bgGo': N.openSettings('auto'); break;
+    case 'bgDone': S.settings.bgOk = 1; save(); modal = null; drawModal(); render(); toast('已保存'); break;
     case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`, 'event'); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
-    case 'sysOpen': if (el.dataset.p === 'full') { const n = N.P('Reminders'); if (n) n.openFullScreen(); } else N.openSettings(el.dataset.p); Base.diag = null; break;
+    case 'sysOpen': if (el.dataset.p === 'full') { const n = N.P('Reminders'); if (n) n.openFullScreen(); } else if (el.dataset.p === 'bg') { modal = { kind: 'bg' }; drawModal(); break; } else N.openSettings(el.dataset.p); Base.diag = null; break;
   }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'memQ') document.querySelector('[data-act="memFind"]').click(); });

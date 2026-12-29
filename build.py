@@ -37,7 +37,7 @@ html=html.replace('<!DOCTYPE html>', f'<!DOCTYPE html>\n<!-- FORTIS_BUNDLE {ver}
 d=pathlib.Path(__file__).parent/'dist'; d.mkdir(exist_ok=True)
 (d/'index.html').write_text(html)
 old=json.loads((d/'version.json').read_text()) if (d/'version.json').exists() else {}
-new={'version': ver, 'minShell': '0.4.1'}; sha=hashlib.sha256(html.encode()).hexdigest()
+new={'version': ver, 'minShell': '0.4.2'}; sha=hashlib.sha256(html.encode()).hexdigest()
 if old.get('sha256')==sha and old.get('version')==ver and old.get('minShell')==new['minShell']: new=old  # 内容没变，保留已有签名
 (d/'version.json').write_text(json.dumps(new))
 print(ver, len(html))

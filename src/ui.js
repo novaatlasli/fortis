@@ -1,5 +1,8 @@
 // 自己的控件：日期、时间、重复、提醒的选择，长按菜单，键盘和滑动
 Object.assign(I, {
+  next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  dup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h12v12H4zM8 20h12V8M10 7v6M7 10h6"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -99,26 +102,32 @@ function toastUndo(msg, fn) {
 }
 
 /* ---------- 长按菜单 ---------- */
-const copyText = t => navigator.clipboard.writeText(t).then(() => toast('已复制'), () => toast('复制失败'));
+const copyText = t => N.copy(t).then(() => toast('已复制'), () => toast('复制失败'));
 const PRESS = {
   ev(id) {
-    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const old = JSON.stringify(ev), at = S.agenda.indexOf(ev);
+    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const openPk = t => { document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click(); const f = document.querySelector(`#modal .pkf[data-t=${t}]`); if (f) pkOpen(f); }; const old = JSON.stringify(ev), at = S.agenda.indexOf(ev);
     const undo = () => { const o = JSON.parse(old), i = S.agenda.findIndex(x => x.id === id); if (i >= 0) S.agenda[i] = o; else S.agenda.splice(at, 0, o); agChanged(); }; // 只还原这一条
-    
     const go = msg => { agChanged(); toastUndo(msg, undo); };
     return [['编辑', 'edit', () => document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click()],
       once && ev.time && ['推迟 1 小时', 'later', () => { const t = mins(ev.time) + 60; if (ev.end) ev.end = fmt(mins(ev.end) + 60); ev.time = fmt(t); if (t >= 1440) ev.date = addDays(ev.date, 1); go(`已推迟到 ${ev.time}`); }],
+      ['重复', 'rep', () => openPk('repeat')],
       once && ['移到明天', 'arrow', () => { const n = addDays(ev.date < today() ? today() : ev.date, 1); if (ev.dateEnd) ev.dateEnd = addDays(ev.dateEnd, diffDays(ev.date, n)); ev.date = n; go(`已移到 ${shortDate(n)}`); }],
-      ['提醒方式', 'bell', () => { document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click(); const f = document.querySelector('#modal .pkf[data-t=remind]'); if (f) pkOpen(f); }],
+      once && ['选择日期', 'cal', () => openPk('date')],
+      ['提醒方式', 'bell', () => openPk('remind')],
       !once && ['跳过这一次', 'arrow', () => { (ev.skip = ev.skip || []).push(d); go('已跳过这一次'); }],
-      ['复制', 'copy', () => copyText([ev.title, cnDate(once ? ev.date : d), ev.time + (ev.end ? '–' + ev.end : ''), ev.note].filter(Boolean).join(' '))],
-      ['删除', 'trash', () => { S.agenda = S.agenda.filter(x => x.id !== id); go('已删除'); }, 1]].filter(Boolean);
+      ['复制一项', 'dup', () => { const n = Object.assign(JSON.parse(old), { id: uid() }); if (!once) { n.repeat = 'once'; n.days = []; n.date = d; delete n.skip; } S.agenda.push(n); agChanged(); toastUndo(once ? '已复制一项' : `已复制到 ${shortDate(d)}，不重复`, () => { S.agenda = S.agenda.filter(x => x.id !== n.id); agChanged(); }); }],
+      ['复制文字', 'copy', () => copyText([ev.title, cnDate(once ? ev.date : d), ev.time + (ev.end ? '–' + ev.end : ''), ev.note].filter(Boolean).join(' '))],
+      [once ? '删除' : '删除全部', 'trash', () => { S.agenda = S.agenda.filter(x => x.id !== id); go('已删除'); }, 1]].filter(Boolean);
   },
   base(id) {
     const d = agDate(), it = dayTimeline(d).items.find(x => x.id === id); if (!it) return null; const l0 = JSON.stringify((S.logs[d] || {}).baseEdit || null);
     const day = ch => { const l = logOf(d, true); l.baseEdit = l.baseEdit || {}; l.baseEdit[id] = Object.assign({}, l.baseEdit[id], ch); agChanged(); };
     const undo = () => { const l = logOf(d, true), o = JSON.parse(l0); if (o) l.baseEdit = o; else delete l.baseEdit; agChanged(); };
-    return [['编辑', 'edit', () => openBaseEdit(id)], ['推迟 1 小时', 'later', () => { day({ t: fmt(it.t + 60) }); toastUndo(`已推迟到 ${fmt(it.t + 60)}`, undo); }], ['当天隐藏', 'hide', () => { day({ hidden: true }); toastUndo('已隐藏', undo); }]];
+    return [['编辑', 'edit', () => openBaseEdit(id)], ['推迟 1 小时', 'later', () => { day({ t: fmt(it.t + 60) }); toastUndo(`已推迟到 ${fmt(it.t + 60)}`, undo); }],
+      ['提醒方式', 'bell', () => { openBaseEdit(id); const f = document.querySelector('#modal .pkf[data-t=remind]'); if (f) pkOpen(f); }],
+      it.edited && ['恢复默认', 'undo', () => { const b0 = S.baseEdit[id]; delete S.baseEdit[id]; const l = S.logs[d]; if (l && l.baseEdit) delete l.baseEdit[id]; agChanged(); toastUndo('已恢复默认', () => { if (b0) S.baseEdit[id] = b0; undo(); }); }],
+      ['当天隐藏', 'hide', () => { day({ hidden: true }); toastUndo('当天已隐藏', undo); }],
+      ['每天隐藏', 'trash', () => { const b0 = S.baseEdit[id] && Object.assign({}, S.baseEdit[id]); S.baseEdit[id] = Object.assign({}, b0, { hidden: true }); agChanged(); toastUndo('已隐藏，可在页面底部恢复', () => { if (b0) S.baseEdit[id] = b0; else delete S.baseEdit[id]; agChanged(); }); }, 1]].filter(Boolean);
   },
   food(id) {
     const l = S.logs[viewDate()], f = l && (l.food || []).find(x => x.id === id); if (!f) return null;
@@ -162,26 +171,35 @@ function kbCheck() {
 (window.visualViewport || window).addEventListener('resize', kbCheck);
 document.addEventListener('click', e => { if (typing() && !e.target.closest('input,textarea,label,[data-mic]')) document.activeElement.blur(); });
 
-/* ---------- 左右滑切换子页：跟着手指走 ---------- */
-let sw = null; const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const swipeTo = dir => {
-  if (V.tab === 'agenda') { const n = addDays(agDate(), dir); return n < today() ? null : () => { V.agDate = n === today() ? null : n; }; }
-  const list = V.tab === 'plan' ? PLAN_SUBS : REC_SUBS, key = V.tab === 'plan' ? 'planSub' : 'recSub', j = list.findIndex(x => x[0] === V[key]) + dir;
-  return j < 0 || j >= list.length ? null : () => { V[key] = list[j][0]; };
-};
+/* ---------- 日程页左右滑切换日期：只有当天清单跟着手指走，旁边是提前画好的前一天、后一天 ---------- */
+let sw = null;
+const dayTo = dir => { const n = addDays(agDate(), dir); return n < today() ? null : n; };
+const paneOf = dir => { const n = dayTo(dir); if (!n) return null; const p = document.createElement('div'); p.className = 'daypane'; p.style.left = `${dir * 100}%`; p.setAttribute('aria-hidden', 'true'); p.innerHTML = agendaDay(n); return p; };
 document.addEventListener('touchstart', e => {
-  sw = null; if (modal || V.mode || pressOpen() || !['plan', 'rec', 'agenda'].includes(V.tab) || e.touches.length !== 1) return;
-  const t = e.touches[0], w = window.innerWidth; if (t.clientX < 24 || t.clientX > w - 24 || e.target.closest('input,textarea,.tabs-sub,.chart,.pkx,#fab')) return;
-  sw = { x: t.clientX, y: t.clientY, t: Date.now(), on: false };
+  if (sw && sw.busy) return; sw = null; if (modal || V.mode || pressOpen() || V.tab !== 'agenda' || e.touches.length !== 1) return;
+  const t = e.touches[0], w = window.innerWidth, el = e.target.closest('#day'); if (!el || t.clientX < 24 || t.clientX > w - 24) return;
+  sw = { el, x: t.clientX, y: t.clientY, t: Date.now(), on: false, dx: 0 };
 }, { passive: true });
 document.addEventListener('touchmove', e => {
-  if (!sw) return; const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
-  if (!sw.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } if (Math.abs(dx) < 12) return; sw.on = true; clearTimeout(prT); prXY = null; }
-  sw.dx = dx; const go = swipeTo(dx < 0 ? 1 : -1); $('#main').style.transform = `translateX(${go ? dx : dx * 0.2}px)`;
-}, { passive: true });
-['touchend', 'touchcancel'].forEach(n => document.addEventListener(n, () => {
-  const s = sw; sw = null; if (!s || !s.on) return; const m = $('#main'), dir = s.dx < 0 ? 1 : -1, v = Math.abs(s.dx) / Math.max(1, Date.now() - s.t), go = n === 'touchend' && (Math.abs(s.dx) > window.innerWidth * 0.28 || (v > 0.45 && Math.abs(s.dx) > 36)) && swipeTo(dir);
-  const from = `translateX(${s.dx}px)`; m.style.transform = '';
-  if (!go) { if (!calm()) m.animate([{ transform: from }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); return; }
-  go(); render(); window.scrollTo(0, 0); if (!calm()) m.animate([{ transform: `translateX(${dir * 36}%)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
-}));
+  if (!sw || sw.busy) return; if (e.touches.length !== 1) { swBack(); return; } const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+  if (!sw.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } if (Math.abs(dx) < 12) return;
+    sw.on = true; sw.x = t.clientX; clearTimeout(prT); prXY = null; sw.panes = [-1, 1].map(paneOf); sw.panes.forEach(p => p && sw.el.appendChild(p)); return;
+  }
+  if (e.cancelable) e.preventDefault(); // 已经在横滑，不再带着页面上下动
+  sw.dx = Math.max(sw.panes[1] ? -innerWidth : 0, Math.min(sw.panes[0] ? innerWidth : 0, dx)); // 没有可去的日期就不动
+  sw.el.style.transform = `translate3d(${sw.dx}px,0,0)`;
+}, { passive: false });
+const swClean = s => { s.el.style.transform = ''; (s.panes || []).forEach(p => p && p.remove()); if (sw === s) sw = null; };
+function swSlide(s, to, then) { // 松手后滑到位；系统关了动画也保留这一小段，它是手势的延续
+  s.busy = true; const from = `translate3d(${s.dx}px,0,0)`, end = `translate3d(${to}px,0,0)`, d = Math.min(220, Math.max(90, Math.abs(to - s.dx) * .55)); let done = false; const fin = () => { if (done) return; done = true; swClean(s); if (then) then(); };
+  s.el.style.transform = end; const an = s.el.animate([{ transform: from }, { transform: end }], { duration: d, easing: 'cubic-bezier(.2,.7,.3,1)' }); an.onfinish = fin; an.oncancel = fin; setTimeout(fin, d + 120);
+}
+function swBack() { const s = sw; if (!s || !s.on) { sw = null; return; } swSlide(s, 0); }
+document.addEventListener('touchend', () => {
+  const s = sw; if (!s || s.busy) return; if (!s.on) { sw = null; return; }
+  const dir = s.dx < 0 ? 1 : -1, v = Math.abs(s.dx) / Math.max(1, Date.now() - s.t), n = s.dx && dayTo(dir);
+  if (!n || !(Math.abs(s.dx) > innerWidth * .28 || (v > .4 && Math.abs(s.dx) > 32))) { swBack(); return; }
+  swSlide(s, -dir * s.el.offsetWidth, () => { V.agDate = n === today() ? null : n; render(); });
+});
+document.addEventListener('touchcancel', () => { if (sw && !sw.busy) swBack(); });

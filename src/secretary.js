@@ -44,10 +44,22 @@ function dayTimeline(s) {
 /* ---------- 日程页 ---------- */
 V.agDate = null;
 function agDate() { return V.agDate || today(); }
+/* 某一天的清单。左右滑时前后两天也用它画 */
+function agendaDay(s) {
+  const tl = dayTimeline(s), isToday = s === today(), pos = isToday ? nowOnTimeline(tl) : { cur: -1 };
+  return `<section class="sheet"><div class="spread"><h2 style="margin:0">${cnDate(s)}</h2><button class="btn ghost small" data-act="agAdd">＋ 添加</button></div>
+      <ul class="tl ag">${tl.items.map((it, k) => {
+        const cls = k < pos.cur ? 'past' : k === pos.cur ? 'cur' : '';
+        return `<li class="${cls} ${it.ev ? 'mine' : ''}" data-act="${it.ev ? 'agEdit' : 'baseEdit'}" data-press="${it.ev ? 'ev' : 'base'}" data-id="${it.ev || it.id}"><span class="t">${it.allDay ? '全天' : fmt(it.t)}</span><span class="dot"></span>
+          <div><div class="tt">${esc(it.tt)}${it.remind >= 0 ? ' <span class="tag">提醒</span>' : ''}${it.repeat && it.repeat !== 'once' ? ` <span class="tag">${REPEAT_NAME[it.repeat]}</span>` : ''}${it.base && it.edited ? ' <span class="tag">改过</span>' : ''}</div>
+          ${it.td ? `<div class="td">${esc(it.td)}</div>` : ''}</div></li>`; }).join('')}</ul>
+      <p class="muted" style="margin-top:8px">点按可编辑，长按显示更多操作，左右滑动切换日期。</p></section>`;
+}
 function pageAgenda() {
-  agendaInit();
-  const s = agDate(); const tl = dayTimeline(s); const isToday = s === today(); const pos = isToday ? nowOnTimeline(tl) : { cur: -1 };
-  const strip = [...Array(7)].map((_, k) => { const d = addDays(today(), k); const lab = k === 0 ? '今天' : k === 1 ? '明天' : WEEK[parse(d).getDay()];
+  agendaInit(); const s = agDate(), t0 = today();
+  // 日期条固定两周；看更远的日子时，日期条跟着移过去，“今天”始终留在最前面
+  const from = diffDays(t0, s) > 11 ? addDays(s, -5) : t0, days = [...Array(14)].map((_, k) => addDays(from, k)); if (from !== t0) days.unshift(t0);
+  const strip = days.map(d => { const lab = d === t0 ? '今天' : d === addDays(t0, 1) ? '明天' : WEEK[parse(d).getDay()];
     return `<button class="chip ${d === s ? 'on' : ''}" data-act="agDay" data-d="${d}">${lab}<small style="opacity:.7"> ${shortDate(d)}</small></button>`; }).join('');
   const reps = S.agenda.filter(e => e.repeat && e.repeat !== 'once');
   return `<div class="page-title">日程</div>
@@ -55,13 +67,7 @@ function pageAgenda() {
       <div class="say"><input id="agIn" type="text" enterkeyhint="done" placeholder="输入日程">${micBtn('agIn', 'agParse')}<button class="btn go small" data-act="agParse">识别</button></div>
       <p class="muted" style="margin-top:6px">例如：明天下午3点开会，提前20分钟提醒；每周一三五早上7点跑步；周五之前交论文。识别后可修改再保存。</p></section>
     <div class="tabs-sub day-strip">${strip}</div>
-    <section class="sheet"><div class="spread"><h2 style="margin:0">${cnDate(s)}</h2><button class="btn ghost small" data-act="agAdd">＋ 添加</button></div>
-      <ul class="tl ag">${tl.items.map((it, k) => {
-        const cls = k < pos.cur ? 'past' : k === pos.cur ? 'cur' : '';
-        return `<li class="${cls} ${it.ev ? 'mine' : ''}" data-act="${it.ev ? 'agEdit' : 'baseEdit'}" data-press="${it.ev ? 'ev' : 'base'}" data-id="${it.ev || it.id}"><span class="t">${it.allDay ? '全天' : fmt(it.t)}</span><span class="dot"></span>
-          <div><div class="tt">${esc(it.tt)}${it.remind >= 0 ? ' <span class="tag">提醒</span>' : ''}${it.repeat && it.repeat !== 'once' ? ` <span class="tag">${REPEAT_NAME[it.repeat]}</span>` : ''}${it.base && it.edited ? ' <span class="tag">改过</span>' : ''}</div>
-          ${it.td ? `<div class="td">${esc(it.td)}</div>` : ''}</div></li>`; }).join('')}</ul>
-      <p class="muted" style="margin-top:8px">点按可编辑，长按可推迟、移动或删除。</p></section>
+    <div class="daywrap"><div id="day">${agendaDay(s)}</div></div>
     ${reps.length ? `<section class="sheet"><h2>重复的安排</h2>${reps.map(e => `<div class="check" data-act="agEdit" data-id="${e.id}"><span class="lab">${esc(e.title)}<small>${repeatText(e)} ${e.time || '全天'}${e.remind >= 0 ? '，提醒' : ''}</small></span><span class="muted">›</span></div>`).join('')}</section>` : ''}
     ${hiddenBase()}`;
 }

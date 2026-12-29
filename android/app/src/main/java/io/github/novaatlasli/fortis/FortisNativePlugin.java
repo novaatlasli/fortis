@@ -232,19 +232,51 @@ public class FortisNativePlugin extends Plugin {
         r.put("exact", Build.VERSION.SDK_INT < Build.VERSION_CODES.S || ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).canScheduleExactAlarms());
         r.put("mic", c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED);
         r.put("fullScreen", RemindersPlugin.fullScreen(c));
+        r.put("maker", Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT)); r.put("brand", Build.BRAND.toLowerCase(java.util.Locale.ROOT)); r.put("rom", rom());
+        r.put("overlay", Settings.canDrawOverlays(c));
+        android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        r.put("alarmVol", am.getStreamVolume(android.media.AudioManager.STREAM_ALARM)); r.put("alarmMax", am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM));
+        r.put("dnd", ((android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).getCurrentInterruptionFilter());
+        r.put("rings", RingService.log(c));
+        try { r.put("channels", Reminders.channelState(c)); } catch (org.json.JSONException ignored) { }
         r.put("anim", Settings.Global.getFloat(c.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f);
         r.put("battery", ((PowerManager) c.getSystemService(Context.POWER_SERVICE)).isIgnoringBatteryOptimizations(c.getPackageName()));
         call.resolve(r);
     }
 
-    /** 打开系统设置页：notify 通知，battery 电池优化列表，其余打开应用信息。 */
+    /** 厂商系统的名字和版本，例如鸿蒙 4.2。安卓版本相同，各家系统的限制却不同。 */
+    private static String rom() {
+        for (String[] k : new String[][] { { "hw_sc.build.platform.version", "鸿蒙 " }, { "ro.build.version.magic", "MagicOS " }, { "ro.mi.os.version.name", "HyperOS " }, { "ro.miui.ui.version.name", "MIUI " }, { "ro.build.version.oplusrom", "ColorOS " }, { "ro.vivo.os.version", "OriginOS/Funtouch " }, { "ro.build.version.oneui", "One UI " } }) {
+            try { String v = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, k[0]); if (v != null && !v.isEmpty()) return k[1] + v; } catch (ReflectiveOperationException | RuntimeException ignored) { }
+        }
+        return "";
+    }
+
+    /** 写进系统剪贴板。网页自己的复制要求紧跟着点按，先查数据再复制时会被拒绝。 */
+    @PluginMethod
+    public void copy(PluginCall call) {
+        ((android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Fortis", call.getString("text", ""))); call.resolve();
+    }
+
+    /** 各家的自启动、后台管理页。没有公开接口，逐个试，都打不开就去应用信息。 */
+    private static final String[][] AUTOSTART = {
+        { "com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity" }, { "com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity" }, { "com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity" },
+        { "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity" }, { "com.oplus.safecenter", "com.oplus.safecenter.startupapp.view.StartupAppListActivity" }, { "com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity" },
+        { "com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity" }, { "com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager" },
+    };
+
+    /** 打开系统设置页：notify 通知，battery 直接询问是否不限电池，auto 自启动管理，overlay 悬浮窗，其余打开应用信息。 */
     @PluginMethod
     public void openSettings(PluginCall call) {
         String page = call.getString("page", "app");
         Intent app = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName()));
         Intent i = app;
         if ("notify".equals(page)) i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
-        else if ("battery".equals(page)) i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+        else if ("battery".equals(page)) i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()));
+        else if ("overlay".equals(page)) i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getContext().getPackageName()));
+        else if ("auto".equals(page)) for (String[] t : AUTOSTART) {
+            try { getActivity().startActivity(new Intent().setClassName(t[0], t[1])); call.resolve(); return; } catch (RuntimeException ignored) { }
+        }
         try { getActivity().startActivity(i); call.resolve(); }
         catch (Exception e) {
             try { getActivity().startActivity(app); call.resolve(); } catch (Exception e2) { call.reject("系统设置打不开"); }
