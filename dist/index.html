@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- FORTIS_BUNDLE 0.4.2 -->
 <html lang="zh-CN"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-sZ8P0LqRNEsKgyYmqrltGiB5AWSDB1fSc3M/Co81Nps='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-bEr1r8HtT6f2FykChm3XDAkM9/DiHzYcZ7COFFWF+OY='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4ea8ee">
 <title>Fortis</title>
@@ -3869,7 +3869,7 @@ document.addEventListener('click', async e => {
     case 'diagCopy': { const txt = await diagText(); try { await N.copy(txt); toast('已复制，可以粘贴到微信'); } catch (err) { modal = { kind: 'text', txt }; drawModal(); } break; }
     case 'bgGo': N.openSettings('auto'); break;
     case 'bgDone': Dev.set('bg'); modal = null; drawModal(); render(); toast('已保存'); break;
-    case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`, 'event'); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
+    case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`, 'app'); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
     case 'sysOpen': if (el.dataset.p === 'full') { const n = N.P('Reminders'); if (n) n.openFullScreen(); } else if (el.dataset.p === 'bg') { modal = { kind: 'bg' }; drawModal(); break; } else N.openSettings(el.dataset.p); Base.diag = null; break;
   }
 });
