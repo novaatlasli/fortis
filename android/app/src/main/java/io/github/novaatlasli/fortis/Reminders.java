@@ -93,17 +93,19 @@ final class Reminders {
         }
     }
 
-    /** 到点：发通知、记下实际时间、补登后面的。 */
+    /** 到点：发通知、记下实际时间、补登后面的。同一时刻的几条一次取出：逐条登记的话，系统会把后一条推迟约 5 秒，刚点停止又响。 */
     static void onFire(Context c, int id) {
-        JSONObject hit = null;
+        List<JSONObject> due = new ArrayList<>();
         synchronized (LOCK) {
-            JSONArray a = read(c, "items");
+            JSONArray a = read(c, "items"), keep = new JSONArray(); long now = System.currentTimeMillis(); JSONObject hit = null;
             for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && o.optInt("id") == id) hit = o; }
             if (hit == null) return;
-            if (when(hit) > System.currentTimeMillis() + 30000) { arm(c, false); return; } // 时间被改到了以后
-            prefs(c).edit().putString("items", without(a, id).toString()).commit();
+            if (when(hit) > now + 30000) { arm(c, false); return; } // 时间被改到了以后
+            for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o == null) continue; if (o == hit || (when(o) <= now + 2000 && when(o) > now - LATE_OK)) due.add(o); else keep.put(o); }
+            prefs(c).edit().putString("items", keep.toString()).commit();
         }
-        show(c, hit, false);
+        due.sort((x, y) -> Long.compare(when(x), when(y)));
+        for (JSONObject o : due) show(c, o, false);
         arm(c, false);
     }
 

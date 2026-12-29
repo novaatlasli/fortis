@@ -91,11 +91,11 @@ const okTap = await tapUi(/^10 分钟后$/); await sleep(1500); ok(okTap && !/Al
 // 二、开着免打扰，有悬浮窗权限：锁屏全屏，使用其他应用时出横幅
 soft(() => sh(`cmd appops set ${PKG} SYSTEM_ALERT_WINDOW allow`)); sh('cmd notification set_dnd priority'); await ring(951, '免打扰测试'); await lock();
 const f2 = await until(() => /AlarmActivity/.test(resumed()), 40); ok(f2 && sound(), '免打扰：锁屏全屏并响铃'); if (!f2) why(); await sleep(6000); shot('alarm-dnd'); sh('input keyevent KEYCODE_VOLUME_DOWN'); await sleep(1200); ok(!sound() && /AlarmActivity/.test(resumed()), '按音量键静音，页面保留'); ok(await tapUi(/^停止$/), '停止'); await sleep(1200); ok(!ringing(), '停止后服务退出'); await unlock();
-await start(); await ring(952, '横幅一'); await ring(953, '横幅二', 10500); sh('input keyevent KEYCODE_HOME'); // 系统设置会隐藏所有悬浮窗，所以在桌面上测
+await start(); const same = await js('Date.now() + 9000'); for (const [id, t] of [[952, '横幅一'], [953, '横幅二']]) await js(`N.P('Reminders').put({ id: ${id}, at: ${same}, title: '${t}', body: '正文', level: 2, type: 'event' }).then(() => 1)`); sh('input keyevent KEYCODE_HOME'); // 系统设置会隐藏所有悬浮窗，所以在桌面上测
  const f3 = await until(banner, 30); await sleep(4000); ok(f3 && banner() && sound() && !/AlarmActivity/.test(resumed()), '免打扰：使用其他应用时出横幅并响铃'); if (!f3) why(); shot('banner');
 const fr = () => { const w = soft(() => sh('dumpsys window windows')).split('Window #').find(x => x.includes('Fortis 强提醒')) || '', m = w.match(/ frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/) || w.match(/mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/); return m && m.slice(1).map(Number); }, dens = +((sh('wm density').match(/\d+/g) || []).pop() || 440) / 160;
 const tapBanner = right => { const f = fr(); if (!f) return false; const w = f[2] - f[0]; sh(`input tap ${Math.round(f[0] + w * (right ? .75 : .25))} ${Math.round(f[3] - 39 * dens)}`); return true; };
-ok(tapBanner(true), '找到横幅位置', fr()); await sleep(1500); ok(!banner() && !ringing() && !sound(), '点横幅上的“停止”，两条一次处理完');
+const rg = await js("N.P('Reminders').log().then(x => x.list.slice(0, 2).map(y => y.real))"); ok(Math.abs(rg[0] - rg[1]) < 1000, '同一时刻的两条同时到', rg); ok(tapBanner(true), '找到横幅位置', fr()); await sleep(8000); ok(!banner() && !ringing() && !sound(), '点横幅上的“停止”，两条一次处理完');
 // 全屏页出现后解锁并回到桌面：横幅接上，不能找不到停止的地方
 await start(); await ring(955, '离开测试'); await lock(); await until(() => /AlarmActivity/.test(resumed()), 40); await unlock(); sh('input keyevent KEYCODE_HOME'); ok(await until(banner, 15) && sound(), '离开全屏页后，横幅接上'); shot('left'); tapBanner(false); await sleep(1500); ok(!ringing() && /离开测试/.test(soft(() => sh(`cat /data/data/${PKG}/shared_prefs/fortis_reminders.xml`))), '横幅上点“10 分钟后”'); await start(); await js("N.P('Reminders').cancel({ id: 1055 }).then(() => 1)");
 // 两条都不处理：三分钟后停止响铃，两条都留在通知栏
