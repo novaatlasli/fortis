@@ -139,7 +139,7 @@ final class Reminders {
     private static void draw(Context c, String type, JSONArray l, int level, boolean alert) {
         JSONObject o = l.optJSONObject(0); if (o == null) return; int id = slot(type), n = l.length(); String body = o.optString("body");
         NotificationCompat.Builder b = base(c, channel(c, level), o.optString("title"), n > 1 ? body + (body.isEmpty() ? "" : "　") + "另有 " + (n - 1) + " 项" : body, when(o)).setGroup("r-" + id).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(level == QUIET ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH).setSilent(!alert);
+            .setCategory(o.optBoolean("left") ? NotificationCompat.CATEGORY_ALARM : NotificationCompat.CATEGORY_REMINDER).setPriority(level == QUIET ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH).setSilent(!alert);
         if (n > 1) {
             NotificationCompat.InboxStyle in = new NotificationCompat.InboxStyle().setBigContentTitle((type.equals("deadline") ? "截止日期" : "日程") + " · " + n + " 项");
             for (int i = 0; i < Math.min(6, n); i++) in.addLine(line(l.optJSONObject(i)));
@@ -196,7 +196,7 @@ final class Reminders {
             put(c, new JSONObject().put("id", id).put("at", System.currentTimeMillis() + SNOOZE_MS).put("title", o.optString("title")).put("body", o.optString("body").replace("（延迟送达）", "")).put("level", STRONG).put("type", o.optString("type", "event")).put("line", o.optString("line")));
         } } catch (JSONException ignored) { }
     }
-    static void leave(Context c, JSONObject o) { post(c, o, QUIET); }
+    static void leave(Context c, JSONObject o) { try { o = new JSONObject(o.toString()).put("left", true); } catch (JSONException ignored) { } post(c, o, QUIET); } // 仍算闹钟类，免打扰时不会被系统从通知栏里藏起来
 
     /** 三分钟后转静默，由系统闹钟触发，应用被关掉也有效。 */
     static void hushAt(Context c, boolean on) {
