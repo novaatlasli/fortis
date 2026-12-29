@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <!-- FORTIS_BUNDLE 0.4.2 -->
 <html lang="zh-CN"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-H4QTF8LHO1N/0vydnAAxIl4nD7PvpldRUMiQ9A4Tlz0='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Oq7TZQ4FdXd5u+fwZVDCpswW2GiK4UMvmWsa/4NFJSY=' 'sha256-qOqztiZhYXZSJO1CBcht+HCf3RMdTKzoGWILK9x0v5M=' 'sha256-1GcqdlOwLqDH0ibkuc8pkljLxAfex3fEiQoh77IovOk=' 'sha256-sZ8P0LqRNEsKgyYmqrltGiB5AWSDB1fSc3M/Co81Nps='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://cdn.jsdelivr.net https://fastly.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4ea8ee">
 <title>Fortis</title>
 <meta name="claude:search" content="Fortis 是一个徒手力量训练的每日助手，按计划告诉你今天练什么、吃什么、几点做什么。可以逐组记录次数、组间计时、记体重腰围和测试成绩，看曲线。界面的天空颜色随一天中的时段变化。类似健身打卡和训练日志应用。">
 <style>:root {
   --sky1: #4ea8ee; --sky2: #8fcdf8; --sky3: #dff3ff; --sun: #ffcf33;
-  --ink: #17233a; --ink2: #4d5a70; --ink3: #8592a6;
+  --ink: #17233a; --ink2: #4d5a70; --ink3: #5f6b83;
   --sheet: rgba(255, 255, 255, .94); --sheet2: rgba(255, 255, 255, .62); --line: rgba(23, 35, 58, .1);
   --head: #10203a; --head2: rgba(16, 32, 58, .72);
   --go: #1f9d6b; --go-bg: rgba(31, 157, 107, .12); --warn: #d98a1c; --warn-bg: rgba(217, 138, 28, .14);
@@ -337,7 +337,7 @@ body.dark .tin.ml .mic { background: #fff; color: #121a36; }
 li.press-card { display: grid; grid-template-columns: 40px 16px 1fr; gap: 10px; }
 .press-card .t { font-size: 13px; color: var(--ink3); text-align: right; padding-top: 2px; } .press-card .tt { font-weight: 700; } .press-card .td { font-size: 13.5px; color: var(--ink2); }
 .press-card .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); margin: 5px 0 0 1px; }
-.press-menu { position: absolute; width: 220px; background: var(--pop); border-radius: 16px; overflow: hidden; box-shadow: 0 14px 36px rgba(0, 0, 0, .28); }
+.press-menu { position: absolute; width: 220px; background: var(--pop); border-radius: 16px; overflow: hidden auto; scrollbar-width: none; box-shadow: 0 14px 36px rgba(0, 0, 0, .28); }
 .press-menu button { width: 100%; height: 48px; border: 0; border-top: 1px solid var(--line); background: none; padding: 0 16px; display: flex; justify-content: space-between; align-items: center; font-size: 16px; color: var(--ink); }
 .press-menu button:first-child { border-top: 0; } .press-menu button.red { color: var(--red); border-top-width: 6px; height: 54px; }
 .press-menu svg { width: 19px; height: 19px; }
@@ -373,7 +373,7 @@ body.dark #fab { background: #e8eefc; color: #1f3b52; }
 /* ---- 0.4.2：层级、反馈、日期滑动 ---- */
 :root { --inset: rgba(23, 35, 58, .055); --edge: rgba(23, 35, 58, .16); } body.dark { --inset: rgba(4, 8, 26, .34); --edge: rgba(255, 255, 255, .2); --ink3: #9aa5c6; }
 .daywrap { overflow: hidden; overflow: clip visible; margin: 0 -14px; padding: 0 14px; }
-#day { position: relative; } .daypane { position: absolute; top: 0; width: 100%; } .daypane > .sheet, #day > .sheet { margin-bottom: 14px; }
+#day { position: relative; touch-action: pan-y; } .daypane { position: absolute; top: 0; width: 100%; } .daypane > .sheet, #day > .sheet { margin-bottom: 14px; }
 .daypane { padding: 0; } #day.moving { will-change: transform; }
 /* 展开的内容属于上一行：缩进、换底色、左侧加线 */
 details.how[open] { background: var(--inset); border-left: 3px solid var(--accent); border-radius: 4px 14px 14px 4px; padding: 10px 12px 12px; margin-top: 10px; }
@@ -1912,7 +1912,7 @@ function planSet() {
       ${PK.row('time', '起床', 'data-binds="wake"', st.wake)}${PK.row('time', '训练', 'data-binds="train"', st.train)}${PK.row('time', '睡觉', 'data-binds="sleep"', st.sleep)}${PK.row('date', '计划开始日', 'data-binds="start"', st.start)}</section>
     ${remindSettings()}
     ${voiceSettings()}
-    <section class="sheet"><h2>语音按钮</h2><div class="check"><button class="box ${st.fab === false ? '' : 'on'}" data-act="fabToggle" aria-pressed="${st.fab !== false}" aria-label="悬浮语音按钮"></button><span class="lab">悬浮语音按钮<small>可拖动；推向屏幕边缘即可收起，点一下恢复</small></span></div></section>
+    <section class="sheet"><h2>语音按钮</h2><div class="check"><button class="box ${st.fab === false ? '' : 'on'}" data-act="fabToggle" aria-pressed="${st.fab !== false}" aria-label="悬浮语音按钮"></button><span class="lab">悬浮语音按钮<small>可拖动；推向屏幕边缘可收起，点按恢复</small></span></div></section>
     ${memorySettings()}
     <section class="sheet"><h2>看看不同时段的样子</h2><div class="row wrap">${BANDS.map(b => `<button class="chip ${S.previewBand === b.id ? 'on' : ''}" data-act="preview" data-b="${b.id}">${b.name}</button>`).join('')}
       <button class="chip ${!S.previewBand ? 'on' : ''}" data-act="preview" data-b="">跟随时间</button></div></section>
@@ -1941,7 +1941,7 @@ function recordSet(s, key, ex, k, v) {
 }
 
 /* ---------- 浮层：记次数、计时 ---------- */
-let modal = null, toneOn = false;
+let modal = null, toneOn = null;
 function openPad(key, ex, k) {
   const s = viewDate(); const lg = logOf(s, true); const rec = lg.sets[key] || { lvl: EX[ex].ladder ? lvlOf(ex) : null, reps: [] };
   const step = EX[ex].ladder ? EX[ex].ladder[lvlOf(ex)] : null; const unit = (step && step.unit) || EX[ex].unit || '个';
@@ -1951,7 +1951,8 @@ function openPad(key, ex, k) {
 }
 function drawModal() {
   fabDraw();
-  let root = $('#modal'); if (toneOn && !(modal && modal.kind === 'tone')) { toneOn = false; N.P('Reminders').stopTone().catch(() => {}); }
+  let root = $('#modal'); if (toneOn && !(modal && modal.kind === 'tone')) toneClose();
+  if (modal && modal.kind === 'tone') toneOn = modal;
   root.classList.toggle('still', !!(modal && root.firstChild)); if (!modal) { root.innerHTML = ''; return; }
   if (modal.kind === 'pad') {
     const quick = modal.unit === '秒' ? [15, 20, 30, 45, 60, 90, 120, 150] : [3, 5, 6, 8, 10, 12, 15, 20];
@@ -2981,10 +2982,10 @@ function toastUndo(msg, fn) {
 const copyText = t => N.copy(t).then(() => toast('已复制'), () => toast('复制失败'));
 const PRESS = {
   ev(id) {
-    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const openPk = t => { document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click(); const f = document.querySelector(`#modal .pkf[data-t=${t}]`); if (f) pkOpen(f); }; const old = JSON.stringify(ev), at = S.agenda.indexOf(ev);
+    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const openPk = t => { editEvent(id); const f = document.querySelector(`#modal .pkf[data-t=${t}]`); if (f) pkOpen(f); }; const old = JSON.stringify(ev), at = S.agenda.indexOf(ev);
     const undo = () => { const o = JSON.parse(old), i = S.agenda.findIndex(x => x.id === id); if (i >= 0) S.agenda[i] = o; else S.agenda.splice(at, 0, o); agChanged(); }; // 只还原这一条
     const go = msg => { agChanged(); toastUndo(msg, undo); };
-    return [['编辑', 'edit', () => document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click()],
+    return [['编辑', 'edit', () => editEvent(id)],
       once && ev.time && ['推迟 1 小时', 'later', () => { const t = mins(ev.time) + 60; if (ev.end) ev.end = fmt(mins(ev.end) + 60); ev.time = fmt(t); if (t >= 1440) ev.date = addDays(ev.date, 1); go(`已推迟到 ${ev.time}`); }],
       ['重复', 'rep', () => openPk('repeat')],
       once && ['移到明天', 'arrow', () => { const n = addDays(ev.date < today() ? today() : ev.date, 1); if (ev.dateEnd) ev.dateEnd = addDays(ev.dateEnd, diffDays(ev.date, n)); ev.date = n; go(`已移到 ${shortDate(n)}`); }],
@@ -3014,13 +3015,14 @@ const PRESS = {
 };
 function agChanged() { save(); scheduleAgenda(); render(); }
 function openPress(el) {
-  const items = PRESS[el.dataset.press] && PRESS[el.dataset.press](el.dataset.id, el); if (!items) return; N.buzz(25);
+  const items = PRESS[el.dataset.press] && PRESS[el.dataset.press](el.dataset.id, el); if (!items) return; if (sw && !sw.busy) swBack(); N.buzz(25);
   const r = el.getBoundingClientRect(), root = document.createElement('div'); root.id = 'press'; root.innerHTML = '<div class="press-bg"></div>';
   const card = el.cloneNode(true); card.removeAttribute('data-act'); card.removeAttribute('data-press'); card.classList.add('press-card'); const hBig = Math.min(r.height, 180);
   const menu = document.createElement('div'); menu.className = 'press-menu'; menu.setAttribute('role', 'menu');
   menu.innerHTML = items.map(([t, ic, , red], i) => `<button type="button" role="menuitem" data-i="${i}" class="${red ? 'red' : ''}">${t}${I[ic]}</button>`).join('');
   const mh = items.length * 49 + 12, vh = window.innerHeight; let top = Math.max(16, Math.min(r.top, vh - hBig - mh - 32));
   card.style.cssText = `top:${top}px;left:${r.left - 6}px;width:${r.width + 12}px;max-height:${hBig + 16}px`; menu.style.cssText = `top:${top + hBig + 26}px;left:${Math.max(12, r.left - 6)}px`;
+  const room = vh - (top + hBig + 26) - 12; if (room < Math.min(mh, 200)) menu.style.top = Math.max(12, vh - mh - 12) + 'px'; menu.style.maxHeight = (room < Math.min(mh, 200) ? vh - 24 : room) + 'px'; // 横屏放不下时可以滚动
   root.append(card, menu); document.body.appendChild(root); const close = () => root.remove();
   root.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-i]'); if (b) { close(); items[+b.dataset.i][2](); } else if (Date.now() - t0 > 350) close(); }); const t0 = Date.now();
 }
@@ -3052,12 +3054,12 @@ let sw = null;
 const dayTo = dir => { const n = addDays(agDate(), dir); return n < today() ? null : n; };
 const paneOf = dir => { const n = dayTo(dir); if (!n) return null; const p = document.createElement('div'); p.className = 'daypane'; p.style.left = `${dir * 100}%`; p.setAttribute('aria-hidden', 'true'); p.innerHTML = agendaDay(n); return p; };
 document.addEventListener('touchstart', e => {
-  if (sw && sw.busy) return; sw = null; if (modal || V.mode || pressOpen() || V.tab !== 'agenda' || e.touches.length !== 1) return;
+  if (sw && sw.busy) return; if (sw && sw.on) { swBack(); return; } sw = null; if (modal || V.mode || pressOpen() || V.tab !== 'agenda' || e.touches.length !== 1) return;
   const t = e.touches[0], w = window.innerWidth, el = e.target.closest('#day'); if (!el || t.clientX < 24 || t.clientX > w - 24) return;
   sw = { el, x: t.clientX, y: t.clientY, t: Date.now(), on: false, dx: 0 };
 }, { passive: true });
 document.addEventListener('touchmove', e => {
-  if (!sw || sw.busy) return; if (e.touches.length !== 1) { swBack(); return; } const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+  if (!sw || sw.busy) return; if (e.touches.length !== 1 || pressOpen()) { swBack(); return; } const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
   if (!sw.on) {
     if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } if (Math.abs(dx) < 12) return;
     sw.on = true; sw.x = t.clientX; clearTimeout(prT); prXY = null; sw.panes = [-1, 1].map(paneOf); sw.panes.forEach(p => p && sw.el.appendChild(p)); return;
@@ -3168,9 +3170,14 @@ const KIND = { event: ['日程', 'cal'], food: ['饮食', 'bowl'], water: ['饮�
 const rowTitle = x => x.kind === 'event' ? x.r.title || '日程' : x.kind === 'food' ? x.r.name : x.kind === 'water' ? `${x.ml} ml` : x.kind === 'body' ? (x.part === '其他' ? '身体不适' : `${x.part}部不适`) : x.text || '备忘';
 /* 分错了可以自己改类别：用这一项的原话按新类别重新填一遍 */
 function toKind(x, kind) {
-  const src = (x.src || (x.kind === 'mem' ? x.text : x.kind === 'body' ? x.note : x.kind === 'water' ? `喝水 ${x.ml} ml` : rowTitle(x)) || '').trim();
+  const src = ((x.kind === 'mem' ? x.text : x.kind === 'body' ? x.note : x.src || (x.kind === 'water' ? `喝水 ${x.ml} ml` : rowTitle(x))) || '').trim(); // 备忘和身体的文字可能刚改过，以现在的为准
   if (kind === 'event') { const r = (src && parseAgenda(src)[0]) || { date: today(), time: '', end: '', repeat: 'once', days: [], remind: 10, note: '' }; r.title = r.title || src; return { kind, r, src }; }
-  if (kind === 'food') { const m = src ? estimateMeal(src) : { items: [], meal: mealOf('') }, it = m.items[0]; return { kind, meal: m.meal, r: it ? foodRow(it) : { name: src, g: null, kcal: '', p: '', unknown: true }, src }; }
+  if (kind === 'food') { 
+    const bare = src.replace(/(大?[前昨今明后]天|今晚|昨晚|今早|明早|明晚|凌晨|早上|上午|中午|下午|傍晚|晚上|夜里)/g, ' ').replace(/(\d{1,2}|[一二三四五六七八九十两]{1,3})\s*点(钟|半|\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*分?)?|\d{1,2}[:：]\d{2}/g, ' ').trim(); // “中午十二点”不是食物
+    const m = bare ? estimateMeal(bare) : { items: [] }, meal = mealOf(src), got = m.items.filter(it => !it.unknown);
+    const rows = got.map(it => ({ kind, meal, r: foodRow(it), src: got.length > 1 ? it.name : src })); if (m.water) rows.push({ kind: 'water', ml: m.water, src });
+    return rows.length ? rows : { kind, meal, r: { name: bare || src, g: null, kcal: '', p: '', unknown: true }, src };
+  }
   if (kind === 'water') return { kind, ml: waterMl(src) || 250, src };
   if (kind === 'body') { const p = (src.match(BODY_RE) || [])[1]; return { kind, part: BODY_MAP[p] || p || '其他', note: src, src }; }
   return { kind: 'mem', tier: 'daily', text: src, src };
@@ -3192,6 +3199,9 @@ function voiceHtml() {
 }
 async function voiceSave() {
   const M = modal, rows = M.rows; if (M.busy) return; const bad = rows.find(x => x.kind === 'event' && !x.r.title && !x.r.time); if (bad) { toast('请填写事项'); return; }
+  if (rows.some(x => x.kind === 'food' && !String(x.r.name || '').trim())) { toast('请填写食物名称'); return; }
+  if (rows.some(x => x.kind === 'water' && !(+x.ml > 0))) { toast('请填写饮水量'); return; }
+  const blank = rows.filter(x => (x.kind === 'mem' && !x.text.trim()) || (x.kind === 'body' && !x.note.trim() && x.part === '其他')); if (blank.length) M.rows = rows.filter(x => !blank.includes(x)); if (blank.length && !M.rows.length) { drawModal(); toast('没有可保存的内容'); return; } if (blank.length) return voiceSave();
   const mems = rows.filter(x => x.kind === 'mem'); if (mems.length && !DB.ok) { toast('数据库没有打开，备忘暂时无法保存'); return; }
   M.busy = true; // 备忘要写数据库，先写它；写不进去就整体不存，可以重试
   try { while (mems.length) { const x = mems[0]; if (x.text.trim()) await Mem.add({ tier: x.tier, text: x.text, source: '语音' }); mems.shift(); x.saved = true; } } catch (e) { M.rows = rows.filter(x => !x.saved); M.busy = false; drawModal(); throw e; }
@@ -3204,14 +3214,13 @@ async function voiceSave() {
   });
   if (DB.ok) Mem.say('user', M.text, 'voice', { offline: true, saved: rows.map(x => x.kind) }).catch(() => {}); // 原话留底，联网后供 Eva 复查
   modal = null; drawModal(); save(); if (day) { scheduleAgenda(); if (V.tab === 'agenda') V.agDate = day === today() ? null : day; } render(); toast(`已保存 ${rows.length} 项`);
-  if (rows.some(x => x.kind === 'event' && +x.r.level === 2)) fullScreenAsk();
 }
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if (!el) return; const M = modal, k = +el.dataset.r;
   switch (el.dataset.act) {
     case 'vOpen': M.text = $('#vText').value; M.open = M.open === k ? -1 : k; drawModal(); break;
     case 'vRm': M.text = $('#vText').value; M.rows.splice(k, 1); M.open = -1; drawModal(); break;
-    case 'vKind': M.text = $('#vText').value; if (M.rows[k].kind !== el.dataset.k) M.rows[k] = toKind(M.rows[k], el.dataset.k); drawModal(); break;
+    case 'vKind': M.text = $('#vText').value; if (M.rows[k].kind !== el.dataset.k) M.rows.splice(k, 1, ...[].concat(toKind(M.rows[k], el.dataset.k))); drawModal(); break;
     case 'vMeal': M.rows[k].meal = el.dataset.k; drawModal(); break;
     case 'vPart': M.rows[k].part = el.dataset.k; drawModal(); break;
     case 'vAdd': M.text = $('#vText').value.trim(); M.rows.push(toKind({ src: M.rows.length ? ' ' : M.text }, 'mem')); M.open = M.rows.length - 1; drawModal(); break;
@@ -3242,10 +3251,10 @@ const remindName = n => n < 0 ? '不提醒' : n === 0 ? '准时' : '提前 ' + l
 function buildReminders(nowMs, days, sent) {
   agendaInit(); days = days || REMIND_DAYS; const list = [], d0 = ymd(new Date(nowMs));
   const stamp = (d, m) => { const x = parse(d); x.setHours(0, m, 0, 0); return x.getTime(); }; // 按本地时钟算，夏令时切换也对
-  const push = (d, m, lead, title, body, type, level, key) => {
+  const push = (d, m, lead, title, body, type, level, key, hm) => {
     const start = stamp(d, m); let at = stamp(d, m - lead); if (start <= nowMs) return; key = key + '|' + d;
     if (at <= nowMs) { if (sent && sent.has(key + '|' + at)) return; at = start; lead = 0; } // 已经过了提前量：改为准时提醒，不能不响
-    list.push({ at, title: title || '日程', body: body(lead), type, level: level != null ? level : levelOf(type), key });
+    list.push({ at, title: title || '日程', body: body(lead), type, level: level != null ? level : levelOf(type), key, line: `${shortDate(d)}${hm ? ' ' + hm : ''}  ${title || '日程'}${type === 'deadline' ? ' 截止' : ''}` });
   };
   const longest = Math.min(400, Math.ceil(Math.max(0, ...S.agenda.map(e => +e.remind || 0)) / 1440));
   for (let k = -1; k <= days + longest; k++) { // 从昨天算起：过了零点的“上床”属于昨天那条时间线
@@ -3254,7 +3263,7 @@ function buildReminders(nowMs, days, sent) {
       if (ev.remind == null || ev.remind < 0 || !occurs(ev, d) || (ev.dateEnd && d !== ev.date)) return;
       const body = lead => ev.time ? [ev.time, ev.note, lead ? leadText(lead) + '后开始' : ''].filter(Boolean).join('，')
         : [(lead >= 1440 ? shortDate(d) : '今天') + (ev.kind === 'deadline' ? '截止' : ''), (ev.note || '').replace(/，?截止$/, '')].filter(Boolean).join('，');
-      push(d, ev.time ? mins(ev.time) : 480, +ev.remind, ev.title, body, ev.kind || 'event', ev.level, ev.id);
+      push(d, ev.time ? mins(ev.time) : 480, +ev.remind, ev.title, body, ev.kind || 'event', ev.level, ev.id, ev.time);
     });
     if (k > days) continue;
     dayTimeline(d).items.filter(x => x.base).forEach(x => {
@@ -3281,8 +3290,9 @@ async function doSchedule() {
   if (list.length) list.push({ at: now + (REMIND_DAYS + 1) * 864e5, title: '提醒即将中断', body: '已超过 30 天未打开 Fortis，打开一次即可恢复提醒。', type: 'app', level: 1, key: 'app' });
   const used = new Set(), idOf = k => { let h = 2166136261; for (const c of k) h = Math.imul(h ^ c.codePointAt(0), 16777619); h = 2000 + ((h >>> 0) % 1000000000); while (used.has(h)) h++; used.add(h); return h; }; // 同一件事编号不变，新的不会盖掉没看的旧通知
   // 交给外壳的是当地时间，换时区后外壳自己重算；开机、更新应用后也由外壳重排
-  await nat.setAll({ list: list.map(n => ({ id: idOf(n.key + '|' + n.at), key: n.key, local: localIso(n.at), title: n.title, body: n.body, level: n.level, type: n.type })) });
+  await nat.setAll({ list: list.map(n => ({ id: idOf(n.key + '|' + n.at), key: n.key, local: localIso(n.at), title: n.title, body: n.body, level: n.level, type: n.type, line: n.line })) });
   Store.put(S);
+  if (list.some(n => n.level === 2)) setTimeout(() => { if (!document.hidden) fullScreenAsk(); }, 800); // 截止日期默认就是强提醒，不只看手动选的
 }
 /* 换了时区或换了一天，重新排 */
 function remindStale() { return S.agendaDay !== today() || S.remindTz !== new Date().getTimezoneOffset(); }
@@ -3309,22 +3319,27 @@ document.addEventListener('click', async e => {
   else if (el.dataset.act === 'fsOpen') { modal = null; drawModal(); const nat = N.P('Reminders'); if (nat) nat.openFullScreen(); }
 });
 /* 用到强提醒时才申请：先悬浮窗（免打扰时也能显示），再是安卓 14 起的全屏通知。拒绝过就不再追问，权限页里随时能开 */
+/* 只属于这台手机的标记：不进备份和同步，换手机后重新问 */
+const Dev = { get(k) { try { return localStorage.getItem('fortis.dev.' + k) === '1'; } catch (e) { return false; } }, set(k) { try { localStorage.setItem('fortis.dev.' + k, '1'); } catch (e) {} } };
 async function fullScreenAsk() {
   const nat = N.P('Reminders'); if (!nat) return; const d = await N.diag(); if (!d) return;
-  if (!d.overlay && !S.askedOverlay) { S.askedOverlay = 1; save(); modal = { kind: 'ov' }; drawModal(); return; }
-  if (!d.overlay && !d.fullScreen && !S.askedFull) { S.askedFull = 1; save(); modal = { kind: 'fs' }; drawModal(); }
+  if (modal || V.mode) return;
+  if (!d.overlay && !Dev.get('overlay')) { Dev.set('overlay'); modal = { kind: 'ov', sdk: d.sdk }; drawModal(); return; }
+  if (!d.overlay && !d.fullScreen && !Dev.get('full')) { Dev.set('full'); modal = { kind: 'fs' }; drawModal(); }
 }
 
 /* ---------- 铃声 ---------- */
 const TONE_FROM = { app: 'Fortis', file: '我的文件', system: '手机自带' };
-async function toneOpen(kind) { const nat = N.P('Reminders'); if (!nat) return; toneOn = true; modal = { kind: 'tone', k: kind, list: null }; drawModal(); try { const r = await nat.tones({ kind }); if (modal && modal.kind === 'tone' && modal.k === kind) { modal.list = r.list; modal.now = r.now; drawModal(); } } catch (e) { toast(e.message); } }
-async function toneSet(id) { const M = modal, nat = N.P('Reminders'); M.now = id; document.querySelectorAll('[data-act=toneSet]').forEach(b => { const on = b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); try { await nat.setTone({ kind: M.k, id }); await nat.playTone({ kind: M.k, id }); } catch (e) { toast(e.message); } }
+async function toneOpen(kind) { const nat = N.P('Reminders'); if (!nat) return; modal = { kind: 'tone', k: kind, list: null }; drawModal(); try { const r = await nat.tones({ kind }); if (modal && modal.kind === 'tone' && modal.k === kind) { modal.list = r.list; modal.now = r.now; drawModal(); } } catch (e) { toast(e.message); } }
+/* 关掉弹窗时才定下来：换铃声要重建系统里的通知类别，不能每试听一个就建一个 */
+function toneClose() { const M = toneOn, nat = N.P('Reminders'); toneOn = null; if (!nat) return; nat.stopTone().catch(() => {}); if (M.save) nat.setTone({ kind: M.k, id: M.save }).catch(e => toast(e.message)); }
+async function toneSet(id) { const M = modal, nat = N.P('Reminders'), was = M.now; M.now = id; document.querySelectorAll('[data-act=toneSet]').forEach(b => { const on = b.dataset.id === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); try { await nat.playTone({ kind: M.k, id }); M.save = id; } catch (e) { toast(e.message); if (M.now === id && modal === M) { M.now = was; drawModal(); } } }
 async function toneFile() { const nat = N.P('Reminders'), k = modal.k; try { const r = await nat.pickTone(); if (!r.id) return; await nat.setTone({ kind: k, id: r.id }); await toneOpen(k); nat.playTone({ kind: k, id: r.id }).catch(() => {}); } catch (e) { toast(e.message); } }
 const remindModals = {
   rlog: () => `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop><div class="spread"><b>提醒记录</b><button class="btn ghost small" data-act="closeModal">关闭</button></div>${modal.list.length ? modal.list.map(x => `<div class="kvr"><span>${fmtMs(x.at)}　${esc(x.title)}</span><b class="${lateText(x) === '准时' ? '' : 'warn-t'}">${lateText(x)}</b></div>`).join('') : '<p class="muted">暂无记录</p>'}</div></div>`,
   tone: () => `<div class="overlay" data-act="closeModal"><div class="panel tall" data-stop><div class="spread"><b>${modal.k === 'strong' ? '强提醒铃声' : '普通提醒铃声'}</b><button class="btn ghost small" data-act="closeModal">完成</button></div>
     ${!modal.list ? '<p class="muted">正在读取</p>' : ['app', 'file', 'system'].map(f => { const L = modal.list.filter(x => x.from === f); return L.length || (f === 'file' && modal.k === 'strong') ? `<h3 class="grp">${TONE_FROM[f]}</h3><div class="group">${L.map(x => `<button class="navrow pick ${x.id === modal.now ? 'on' : ''}" data-act="toneSet" data-id="${esc(x.id)}" aria-pressed="${x.id === modal.now}"><span>${esc(x.name)}</span>${I.ok}</button>`).join('')}${f === 'file' ? `<button class="navrow" data-act="toneFile"><span>从文件选择</span>${I.next}</button>` : ''}</div>` : ''; }).join('')}</div></div>`,
-  ov: () => `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><b>允许悬浮窗</b><p>用于显示强提醒：锁屏时全屏显示，使用手机时在屏幕上方显示。免打扰开启时同样有效。未允许时，强提醒仍会响铃。</p><button class="btn go block" data-act="ovOpen">前往设置</button><button class="btn ghost block" style="margin-top:8px" data-act="closeModal">暂不</button></div></div>`,
+  ov: () => `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><b>允许悬浮窗</b><p>用于显示强提醒：锁屏时全屏显示，使用手机时在屏幕上方显示。免打扰开启时同样有效。未允许时，强提醒仍会响铃。</p>${modal.sdk >= 35 ? '<p class="muted">开关为灰色时，先到系统的应用信息页，在右上角菜单中选择“允许受限制的设置”。</p>' : ''}<button class="btn go block" data-act="ovOpen">前往设置</button><button class="btn ghost block" style="margin-top:8px" data-act="closeModal">暂不</button></div></div>`,
   fs: () => `<div class="overlay" data-act="closeModal"><div class="panel" data-stop><b>允许全屏通知</b><p>强提醒需要在锁屏上全屏显示。未允许时，强提醒仍会持续响铃，只是不会全屏。</p><button class="btn go block" data-act="fsOpen">前往设置</button><button class="btn ghost block" style="margin-top:8px" data-act="closeModal">暂不</button></div></div>`,
 };
 
@@ -3374,6 +3389,7 @@ function dayTimeline(s) {
 /* ---------- 日程页 ---------- */
 V.agDate = null;
 function agDate() { return V.agDate || today(); }
+function editEvent(id) { const ev = S.agenda.find(x => x.id === id); if (ev) openAgendaCard([Object.assign({}, ev, { days: (ev.days || []).slice() })], 'edit', ev.id); }
 /* 某一天的清单。左右滑时前后两天也用它画 */
 function agendaDay(s) {
   const tl = dayTimeline(s), isToday = s === today(), pos = isToday ? nowOnTimeline(tl) : { cur: -1 };
@@ -3615,7 +3631,7 @@ document.addEventListener('click', e => {
     case 'agRowAdd': modal.rows.push({ title: '', date: modal.rows[modal.rows.length - 1].date, time: '', end: '', repeat: 'once', days: [], remind: 10, note: '' }); drawModal(); break;
     case 'agRowDel': modal.rows.splice(+el.dataset.r, 1); drawModal(); break;
     case 'agDayT': { const r = modal.rows[+el.dataset.r]; const d = +el.dataset.d; r.days = r.days || []; r.days = r.days.includes(d) ? r.days.filter(x => x !== d) : r.days.concat(d); drawModal(); break; }
-    case 'agEdit': { const ev = S.agenda.find(x => x.id === el.dataset.id); if (ev) openAgendaCard([Object.assign({}, ev, { days: (ev.days || []).slice() })], 'edit', ev.id); break; }
+    case 'agEdit': editEvent(el.dataset.id); break;
     case 'agSave': {
       const rows = modal.rows.filter(r => r.title || r.time); if (!rows.length) { toast('至少写个事项'); break; }
       if (rows.some(r => ['weekly', 'biweekly'].includes(r.repeat) && !(r.days || []).length)) { toast('每周重复要选星期几'); break; }
@@ -3623,7 +3639,7 @@ document.addEventListener('click', e => {
       else rows.forEach(r => S.agenda.push(evOf(r)));
       const n = rows.length; const d0 = rows[0].date; modal = null; drawModal(); save(); scheduleAgenda();
       const ai = $('#agIn'); if (ai) ai.value = '';
-      if (V.tab === 'agenda' && d0) V.agDate = d0 === today() ? null : d0; render(); toast(n > 1 ? `已添加 ${n} 项` : '已保存'); if (rows.some(r => +r.level === 2)) fullScreenAsk(); break; }
+      if (V.tab === 'agenda' && d0) V.agDate = d0 === today() ? null : d0; render(); toast(n > 1 ? `已添加 ${n} 项` : '已保存'); break; }
     case 'agDel': S.agenda = S.agenda.filter(x => x.id !== modal.id); modal = null; drawModal(); save(); scheduleAgenda(); render(); toast('已删除'); break;
     case 'agSkip': { const ev = S.agenda.find(x => x.id === modal.id); (ev.skip = ev.skip || []).push(agDate()); modal = null; drawModal(); save(); scheduleAgenda(); render(); toast('已跳过这一次'); break; }
     case 'baseEdit': openBaseEdit(el.dataset.id); break;
@@ -3719,7 +3735,7 @@ function diagRows() {
   const db = Store.mode === 'db' ? `正常，${(DB.info.bytes / 1048576).toFixed(1)} MB，备份 ${DB.info.backups} 份` : `没有打开：${Store.note}`;
   const voice = { none: '不可用', web: '浏览器', nofile: '未下载', downloading: '下载中', importing: '导入中', loading: '加载中', ready: `已就绪${Voice.loadMs ? `，加载 ${(Voice.loadMs / 1000).toFixed(1)} 秒` : ''}`, error: '出错：' + Voice.err }[Voice.state];
   return [['手机', d.phone], ['系统', d.android ? `安卓 ${d.android}（${d.sdk}）${d.rom ? '，' + d.rom : ''}` : ''], ['版本', `应用 ${APP_VERSION}，安装包 ${d.shell || ''}（${d.build || ''}）`], ['网页组件', d.webview], ['内存', d.ramGb ? `${d.ramGb} GB，剩余空间 ${d.freeGb} GB` : ''],
-    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制') + (d.battery !== undefined && S.settings.bgOk ? '（已手动设置后台运行）' : '')], ['悬浮窗', yes(d.overlay, '已允许', '未允许')], ['闹钟音量', d.alarmMax ? `${d.alarmVol}/${d.alarmMax}` : ''], ['免打扰', d.dnd ? (d.dnd > 1 ? '开启' : '关闭') : ''], ['数据库', db], ['离线语音', voice], ['系统动画', d.anim === undefined ? '' : d.anim ? '已开启' : '已关闭']].filter(r => r[1]);
+    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制') + (d.battery !== undefined && Dev.get('bg') ? '（已手动设置后台运行）' : '')], ['悬浮窗', yes(d.overlay, '已允许', '未允许')], ['闹钟音量', d.alarmMax ? `${d.alarmVol}/${d.alarmMax}` : ''], ['免打扰', d.dnd ? (d.dnd > 1 ? '开启' : '关闭') : ''], ['数据库', db], ['离线语音', voice], ['系统动画', d.anim === undefined ? '' : d.anim ? '已开启' : '已关闭']].filter(r => r[1]);
 }
 /* 各家系统的后台限制没有公开接口，应用只读得到电池优化这一项，其余由用户照着步骤打开后自己确认 */
 const BG_GUIDE = [
@@ -3731,11 +3747,11 @@ const BG_GUIDE = [
   [/./, false, ['在系统设置的应用信息里，把 Fortis 的电池用量设为“不受限制”。']],
 ];
 const bgGuide = () => { const d = Base.diag || {}; return BG_GUIDE.find(g => g[0].test(`${d.maker || ''} ${d.brand || ''} `)); };
-const bgOk = () => { const d = Base.diag || {}; return !!d.battery && !bgGuide()[1] || !!S.settings.bgOk; };
+const bgOk = () => { const d = Base.diag || {}; return !!d.battery && !bgGuide()[1] || Dev.get('bg'); };
 /* 用到时才申请；这里能看到每项的用途和状态 */
 function permSettings() {
   if (!N.isNative) return ''; const d = Base.diag || {};
-  const L = [['通知', '日程和训练提醒', d.notify, 'notify'], ['准时提醒', '按设定时刻发出', d.exact, 'app'], ['后台运行', '避免提醒被系统拦截', bgOk(), 'bg'], ['悬浮窗', '强提醒显示在屏幕上，免打扰时也有效', d.overlay, 'overlay'], ['麦克风', '仅在录音时使用', d.mic, 'app'], ['全屏通知', '没有悬浮窗权限时，强提醒靠它在锁屏显示', d.fullScreen, 'full']];
+  const L = [['通知', '日程和训练提醒', d.notify, 'notify'], ['准时提醒', '按设定时刻发出', d.exact, 'app'], ['后台运行', '避免提醒被系统拦截', bgOk(), 'bg'], ['悬浮窗', '强提醒显示在屏幕上，免打扰时也有效', d.overlay, 'overlay'], ['麦克风', '仅在录音时使用', d.mic, 'app'], ['全屏通知', '无悬浮窗权限时，用于锁屏显示强提醒', d.fullScreen, 'full']];
   return `<section class="sheet"><h2>权限</h2>${L.map(([n, u, ok, p]) => `<div class="kvr"><span class="pn"><b>${n}</b><small>${u}</small></span>${ok ? (p === 'bg' ? '<button class="btn ghost small" data-act="sysOpen" data-p="bg">已完成</button>' : '<b class="okc">已允许</b>') : `<button class="btn ghost small" data-act="sysOpen" data-p="${p}">设置</button>`}</div>`).join('')}</section>`;
 }
 function diagSettings() {
@@ -3852,7 +3868,7 @@ document.addEventListener('click', async e => {
     case 'pushDo': modal = null; drawModal(); syncTap({ overwrite: true }); break;
     case 'diagCopy': { const txt = await diagText(); try { await N.copy(txt); toast('已复制，可以粘贴到微信'); } catch (err) { modal = { kind: 'text', txt }; drawModal(); } break; }
     case 'bgGo': N.openSettings('auto'); break;
-    case 'bgDone': S.settings.bgOk = 1; save(); modal = null; drawModal(); render(); toast('已保存'); break;
+    case 'bgDone': Dev.set('bg'); modal = null; drawModal(); render(); toast('已保存'); break;
     case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`, 'event'); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
     case 'sysOpen': if (el.dataset.p === 'full') { const n = N.P('Reminders'); if (n) n.openFullScreen(); } else if (el.dataset.p === 'bg') { modal = { kind: 'bg' }; drawModal(); break; } else N.openSettings(el.dataset.p); Base.diag = null; break;
   }

@@ -44,10 +44,18 @@ with sync_playwright() as p:
     menu=lambda kind,i:g.evaluate(f"(()=>{{const m=PRESS.{kind}('{i}');return m.map(x=>x[0]).join('/')}})()"); put('菜单', menu('ev','w1')); put('计划菜单', menu('base','bed'))
     g.evaluate("PRESS.base('bed').find(x=>x[0]==='每天隐藏')[2]()"); h1=g.evaluate("!!document.querySelector('[data-press=base][data-id=bed]')"); g.click('#undo button'); put('每天隐藏', h1, g.evaluate("!!document.querySelector('[data-press=base][data-id=bed]')"))
     g.evaluate("PRESS.ev('w1').find(x=>x[0]==='复制一项')[2]()"); put('复制一项', g.evaluate("S.agenda.slice(-1)[0].repeat+(S.agenda.slice(-1)[0].id!=='w1')"))
-    put('引导', g.evaluate("""['huawei','xiaomi','samsung','google'].map(m=>{Base.diag={maker:m,brand:m,battery:true};return bgOk()}).join()+','+(()=>{Base.diag={maker:'huawei',battery:false};S.settings.bgOk=1;return bgOk()})()"""))
+    put('引导', g.evaluate("""['huawei','xiaomi','samsung','google'].map(m=>{Base.diag={maker:m,brand:m,battery:true};return bgOk()}).join()+','+(()=>{Base.diag={maker:'huawei',battery:false};Dev.set('bg');return bgOk()&&!JSON.stringify(S).includes('bgOk')})()"""))
+    kinds=lambda t,k:g.evaluate(f"[].concat(toKind({{kind:'event',r:{{title:'x'}},src:'{t}'}},'{k}')).map(x=>x.kind==='water'?'水'+x.ml:x.r.name).join('+')"); put('改成饮食', kinds('中午12点吃鸡胸100克和米饭一碗','food'), kinds('今天晚上七点吃牛排和沙拉','food'), kinds('番茄炒蛋盖饭','food'))
+    put('改过的字', g.evaluate("toKind({kind:'mem',text:'明天下午三点交报告',src:'嗯嗯'},'event').r.time"))
+    g.evaluate("V.agDate=null;render();scrollTo(0,0)"); y=g.evaluate("document.querySelector('#day').getBoundingClientRect().top+120"); P=lambda t,*p:cd.send('Input.dispatchTouchEvent',{'type':t,'touchPoints':[{'x':a,'y':b_,'id':i} for i,(a,b_) in enumerate(p)]})
+    P('touchStart',(300,y)); [P('touchMove',(300-i*12,y)) for i in range(1,8)]; P('touchStart',(216,y),(100,y+40)); P('touchMove',(210,y),(110,y+40)); P('touchEnd'); g.wait_for_timeout(400); w(500); put('两指', g.evaluate("document.querySelector('#day').style.transform+document.querySelectorAll('.daypane').length"))
+    g.evaluate("scrollTo(0,150)"); y0=g.evaluate('scrollY'); P('touchStart',(300,500)); [P('touchMove',(300-i*12,500)) for i in range(1,6)]; [P('touchMove',(240-i*6,500-i*25)) for i in range(1,9)]; g.wait_for_timeout(60); put('斜滑不滚动', g.evaluate('scrollY')==y0); P('touchEnd'); g.wait_for_timeout(400); w(500); g.evaluate("V.agDate=null;render()")
+    g.evaluate("openPress(document.querySelector('[data-press=ev][data-id=w1]'))"); drag(300,120); put('菜单打开时不翻页', g.evaluate('diffDays(today(),agDate())')); g.evaluate("document.querySelector('#press')?.remove();PRESS.ev('w1').find(x=>x[0]==='提醒方式')[2]()"); put('提醒方式', g.evaluate("!!document.querySelector('#modal .pkf[data-t=remind].open')")); g.evaluate("modal=null;drawModal()")
+    sv=lambda js:(g.evaluate(f"openVoice('x');modal.rows=[{js}];drawModal();voiceSave()"), g.wait_for_timeout(50), g.evaluate("(()=>{const r=(modal?'拦下':'已存')+$('#toast').textContent;modal=null;drawModal();return r})()"))[2]
+    put('保存校验', sv("{kind:'food',meal:'l',r:{name:' ',kcal:'',p:''}}"), sv("{kind:'water',ml:-500}"), sv("{kind:'mem',tier:'daily',text:' '}"), sv("{kind:'mem',tier:'daily',text:' '},{kind:'water',ml:200}"))
     b.close()
 want = {'日期': '12月30日 周三', '重复': 'weekly3,5', '推迟': '16:00', '撤销': '15:00', '归类': 'event:开会 / body:肩部不适 / food:番茄炒蛋 / food:米饭 / water:500 ml', '取消': '1,,false', '滑动': (True, 1, 0, 0, 0, 0), '别处不滑': (0, 'food'), '远日期': True, '改类别': 'event:肩膀有点疼 food:肩膀有点疼 water:250 mem:肩膀有点疼 body:肩', '手动添加': '1嗯嗯', '贴边': (True, False, False),
-  '菜单': '编辑/重复/提醒方式/跳过这一次/复制一项/复制文字/删除全部', '计划菜单': '编辑/推迟 1 小时/提醒方式/当天隐藏/每天隐藏', '每天隐藏': (False, True), '复制一项': 'oncetrue', '引导': 'false,false,true,true,true'}
+  '菜单': '编辑/重复/提醒方式/跳过这一次/复制一项/复制文字/删除全部', '计划菜单': '编辑/推迟 1 小时/提醒方式/当天隐藏/每天隐藏', '每天隐藏': (False, True), '复制一项': 'oncetrue', '引导': 'false,false,true,true,true', '改过的字': '15:00', '两指': '0', '斜滑不滚动': True, '菜单打开时不翻页': 0, '提醒方式': True, '保存校验': ('拦下请填写食物名称', '拦下请填写饮水量', '拦下没有可保存的内容', '已存已保存 1 项')}
 bad = {k: got.get(k) for k, v in want.items() if got.get(k) != v}
 assert not bad and not errs, (bad, errs)
 print(f'共 {len(want)} 项，全部通过，没有脚本错误')

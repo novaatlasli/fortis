@@ -44,6 +44,7 @@ function dayTimeline(s) {
 /* ---------- 日程页 ---------- */
 V.agDate = null;
 function agDate() { return V.agDate || today(); }
+function editEvent(id) { const ev = S.agenda.find(x => x.id === id); if (ev) openAgendaCard([Object.assign({}, ev, { days: (ev.days || []).slice() })], 'edit', ev.id); }
 /* 某一天的清单。左右滑时前后两天也用它画 */
 function agendaDay(s) {
   const tl = dayTimeline(s), isToday = s === today(), pos = isToday ? nowOnTimeline(tl) : { cur: -1 };
@@ -285,7 +286,7 @@ document.addEventListener('click', e => {
     case 'agRowAdd': modal.rows.push({ title: '', date: modal.rows[modal.rows.length - 1].date, time: '', end: '', repeat: 'once', days: [], remind: 10, note: '' }); drawModal(); break;
     case 'agRowDel': modal.rows.splice(+el.dataset.r, 1); drawModal(); break;
     case 'agDayT': { const r = modal.rows[+el.dataset.r]; const d = +el.dataset.d; r.days = r.days || []; r.days = r.days.includes(d) ? r.days.filter(x => x !== d) : r.days.concat(d); drawModal(); break; }
-    case 'agEdit': { const ev = S.agenda.find(x => x.id === el.dataset.id); if (ev) openAgendaCard([Object.assign({}, ev, { days: (ev.days || []).slice() })], 'edit', ev.id); break; }
+    case 'agEdit': editEvent(el.dataset.id); break;
     case 'agSave': {
       const rows = modal.rows.filter(r => r.title || r.time); if (!rows.length) { toast('至少写个事项'); break; }
       if (rows.some(r => ['weekly', 'biweekly'].includes(r.repeat) && !(r.days || []).length)) { toast('每周重复要选星期几'); break; }
@@ -293,7 +294,7 @@ document.addEventListener('click', e => {
       else rows.forEach(r => S.agenda.push(evOf(r)));
       const n = rows.length; const d0 = rows[0].date; modal = null; drawModal(); save(); scheduleAgenda();
       const ai = $('#agIn'); if (ai) ai.value = '';
-      if (V.tab === 'agenda' && d0) V.agDate = d0 === today() ? null : d0; render(); toast(n > 1 ? `已添加 ${n} 项` : '已保存'); if (rows.some(r => +r.level === 2)) fullScreenAsk(); break; }
+      if (V.tab === 'agenda' && d0) V.agDate = d0 === today() ? null : d0; render(); toast(n > 1 ? `已添加 ${n} 项` : '已保存'); break; }
     case 'agDel': S.agenda = S.agenda.filter(x => x.id !== modal.id); modal = null; drawModal(); save(); scheduleAgenda(); render(); toast('已删除'); break;
     case 'agSkip': { const ev = S.agenda.find(x => x.id === modal.id); (ev.skip = ev.skip || []).push(agDate()); modal = null; drawModal(); save(); scheduleAgenda(); render(); toast('已跳过这一次'); break; }
     case 'baseEdit': openBaseEdit(el.dataset.id); break;

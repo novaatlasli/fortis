@@ -34,7 +34,7 @@ function diagRows() {
   const db = Store.mode === 'db' ? `正常，${(DB.info.bytes / 1048576).toFixed(1)} MB，备份 ${DB.info.backups} 份` : `没有打开：${Store.note}`;
   const voice = { none: '不可用', web: '浏览器', nofile: '未下载', downloading: '下载中', importing: '导入中', loading: '加载中', ready: `已就绪${Voice.loadMs ? `，加载 ${(Voice.loadMs / 1000).toFixed(1)} 秒` : ''}`, error: '出错：' + Voice.err }[Voice.state];
   return [['手机', d.phone], ['系统', d.android ? `安卓 ${d.android}（${d.sdk}）${d.rom ? '，' + d.rom : ''}` : ''], ['版本', `应用 ${APP_VERSION}，安装包 ${d.shell || ''}（${d.build || ''}）`], ['网页组件', d.webview], ['内存', d.ramGb ? `${d.ramGb} GB，剩余空间 ${d.freeGb} GB` : ''],
-    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制') + (d.battery !== undefined && S.settings.bgOk ? '（已手动设置后台运行）' : '')], ['悬浮窗', yes(d.overlay, '已允许', '未允许')], ['闹钟音量', d.alarmMax ? `${d.alarmVol}/${d.alarmMax}` : ''], ['免打扰', d.dnd ? (d.dnd > 1 ? '开启' : '关闭') : ''], ['数据库', db], ['离线语音', voice], ['系统动画', d.anim === undefined ? '' : d.anim ? '已开启' : '已关闭']].filter(r => r[1]);
+    ['通知', yes(d.notify, '已允许', '未允许')], ['准时提醒', yes(d.exact, '已允许', '未允许')], ['电池', yes(d.battery, '不受限制', '受系统限制') + (d.battery !== undefined && Dev.get('bg') ? '（已手动设置后台运行）' : '')], ['悬浮窗', yes(d.overlay, '已允许', '未允许')], ['闹钟音量', d.alarmMax ? `${d.alarmVol}/${d.alarmMax}` : ''], ['免打扰', d.dnd ? (d.dnd > 1 ? '开启' : '关闭') : ''], ['数据库', db], ['离线语音', voice], ['系统动画', d.anim === undefined ? '' : d.anim ? '已开启' : '已关闭']].filter(r => r[1]);
 }
 /* 各家系统的后台限制没有公开接口，应用只读得到电池优化这一项，其余由用户照着步骤打开后自己确认 */
 const BG_GUIDE = [
@@ -46,11 +46,11 @@ const BG_GUIDE = [
   [/./, false, ['在系统设置的应用信息里，把 Fortis 的电池用量设为“不受限制”。']],
 ];
 const bgGuide = () => { const d = Base.diag || {}; return BG_GUIDE.find(g => g[0].test(`${d.maker || ''} ${d.brand || ''} `)); };
-const bgOk = () => { const d = Base.diag || {}; return !!d.battery && !bgGuide()[1] || !!S.settings.bgOk; };
+const bgOk = () => { const d = Base.diag || {}; return !!d.battery && !bgGuide()[1] || Dev.get('bg'); };
 /* 用到时才申请；这里能看到每项的用途和状态 */
 function permSettings() {
   if (!N.isNative) return ''; const d = Base.diag || {};
-  const L = [['通知', '日程和训练提醒', d.notify, 'notify'], ['准时提醒', '按设定时刻发出', d.exact, 'app'], ['后台运行', '避免提醒被系统拦截', bgOk(), 'bg'], ['悬浮窗', '强提醒显示在屏幕上，免打扰时也有效', d.overlay, 'overlay'], ['麦克风', '仅在录音时使用', d.mic, 'app'], ['全屏通知', '没有悬浮窗权限时，强提醒靠它在锁屏显示', d.fullScreen, 'full']];
+  const L = [['通知', '日程和训练提醒', d.notify, 'notify'], ['准时提醒', '按设定时刻发出', d.exact, 'app'], ['后台运行', '避免提醒被系统拦截', bgOk(), 'bg'], ['悬浮窗', '强提醒显示在屏幕上，免打扰时也有效', d.overlay, 'overlay'], ['麦克风', '仅在录音时使用', d.mic, 'app'], ['全屏通知', '无悬浮窗权限时，用于锁屏显示强提醒', d.fullScreen, 'full']];
   return `<section class="sheet"><h2>权限</h2>${L.map(([n, u, ok, p]) => `<div class="kvr"><span class="pn"><b>${n}</b><small>${u}</small></span>${ok ? (p === 'bg' ? '<button class="btn ghost small" data-act="sysOpen" data-p="bg">已完成</button>' : '<b class="okc">已允许</b>') : `<button class="btn ghost small" data-act="sysOpen" data-p="${p}">设置</button>`}</div>`).join('')}</section>`;
 }
 function diagSettings() {
@@ -167,7 +167,7 @@ document.addEventListener('click', async e => {
     case 'pushDo': modal = null; drawModal(); syncTap({ overwrite: true }); break;
     case 'diagCopy': { const txt = await diagText(); try { await N.copy(txt); toast('已复制，可以粘贴到微信'); } catch (err) { modal = { kind: 'text', txt }; drawModal(); } break; }
     case 'bgGo': N.openSettings('auto'); break;
-    case 'bgDone': S.settings.bgOk = 1; save(); modal = null; drawModal(); render(); toast('已保存'); break;
+    case 'bgDone': Dev.set('bg'); modal = null; drawModal(); render(); toast('已保存'); break;
     case 'notifyTest': if (!(await N.permission())) { toast('通知未允许，请先打开通知设置'); break; } await N.notifyAt(900, Date.now() + 60000, 'Fortis 测试通知', `预定时间 ${fmt(nowMins() + 1)}`, 'event'); toast('1 分钟后发出测试通知，可以锁屏等待'); break;
     case 'sysOpen': if (el.dataset.p === 'full') { const n = N.P('Reminders'); if (n) n.openFullScreen(); } else if (el.dataset.p === 'bg') { modal = { kind: 'bg' }; drawModal(); break; } else N.openSettings(el.dataset.p); Base.diag = null; break;
   }

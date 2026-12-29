@@ -86,9 +86,14 @@ const KIND = { event: ['日程', 'cal'], food: ['饮食', 'bowl'], water: ['饮�
 const rowTitle = x => x.kind === 'event' ? x.r.title || '日程' : x.kind === 'food' ? x.r.name : x.kind === 'water' ? `${x.ml} ml` : x.kind === 'body' ? (x.part === '其他' ? '身体不适' : `${x.part}部不适`) : x.text || '备忘';
 /* 分错了可以自己改类别：用这一项的原话按新类别重新填一遍 */
 function toKind(x, kind) {
-  const src = (x.src || (x.kind === 'mem' ? x.text : x.kind === 'body' ? x.note : x.kind === 'water' ? `喝水 ${x.ml} ml` : rowTitle(x)) || '').trim();
+  const src = ((x.kind === 'mem' ? x.text : x.kind === 'body' ? x.note : x.src || (x.kind === 'water' ? `喝水 ${x.ml} ml` : rowTitle(x))) || '').trim(); // 备忘和身体的文字可能刚改过，以现在的为准
   if (kind === 'event') { const r = (src && parseAgenda(src)[0]) || { date: today(), time: '', end: '', repeat: 'once', days: [], remind: 10, note: '' }; r.title = r.title || src; return { kind, r, src }; }
-  if (kind === 'food') { const m = src ? estimateMeal(src) : { items: [], meal: mealOf('') }, it = m.items[0]; return { kind, meal: m.meal, r: it ? foodRow(it) : { name: src, g: null, kcal: '', p: '', unknown: true }, src }; }
+  if (kind === 'food') { 
+    const bare = src.replace(/(大?[前昨今明后]天|今晚|昨晚|今早|明早|明晚|凌晨|早上|上午|中午|下午|傍晚|晚上|夜里)/g, ' ').replace(/(\d{1,2}|[一二三四五六七八九十两]{1,3})\s*点(钟|半|\s*(\d{1,2}|[一二三四五六七八九十]{1,3})\s*分?)?|\d{1,2}[:：]\d{2}/g, ' ').trim(); // “中午十二点”不是食物
+    const m = bare ? estimateMeal(bare) : { items: [] }, meal = mealOf(src), got = m.items.filter(it => !it.unknown);
+    const rows = got.map(it => ({ kind, meal, r: foodRow(it), src: got.length > 1 ? it.name : src })); if (m.water) rows.push({ kind: 'water', ml: m.water, src });
+    return rows.length ? rows : { kind, meal, r: { name: bare || src, g: null, kcal: '', p: '', unknown: true }, src };
+  }
   if (kind === 'water') return { kind, ml: waterMl(src) || 250, src };
   if (kind === 'body') { const p = (src.match(BODY_RE) || [])[1]; return { kind, part: BODY_MAP[p] || p || '其他', note: src, src }; }
   return { kind: 'mem', tier: 'daily', text: src, src };
@@ -110,6 +115,9 @@ function voiceHtml() {
 }
 async function voiceSave() {
   const M = modal, rows = M.rows; if (M.busy) return; const bad = rows.find(x => x.kind === 'event' && !x.r.title && !x.r.time); if (bad) { toast('请填写事项'); return; }
+  if (rows.some(x => x.kind === 'food' && !String(x.r.name || '').trim())) { toast('请填写食物名称'); return; }
+  if (rows.some(x => x.kind === 'water' && !(+x.ml > 0))) { toast('请填写饮水量'); return; }
+  const blank = rows.filter(x => (x.kind === 'mem' && !x.text.trim()) || (x.kind === 'body' && !x.note.trim() && x.part === '其他')); if (blank.length) M.rows = rows.filter(x => !blank.includes(x)); if (blank.length && !M.rows.length) { drawModal(); toast('没有可保存的内容'); return; } if (blank.length) return voiceSave();
   const mems = rows.filter(x => x.kind === 'mem'); if (mems.length && !DB.ok) { toast('数据库没有打开，备忘暂时无法保存'); return; }
   M.busy = true; // 备忘要写数据库，先写它；写不进去就整体不存，可以重试
   try { while (mems.length) { const x = mems[0]; if (x.text.trim()) await Mem.add({ tier: x.tier, text: x.text, source: '语音' }); mems.shift(); x.saved = true; } } catch (e) { M.rows = rows.filter(x => !x.saved); M.busy = false; drawModal(); throw e; }
@@ -122,14 +130,13 @@ async function voiceSave() {
   });
   if (DB.ok) Mem.say('user', M.text, 'voice', { offline: true, saved: rows.map(x => x.kind) }).catch(() => {}); // 原话留底，联网后供 Eva 复查
   modal = null; drawModal(); save(); if (day) { scheduleAgenda(); if (V.tab === 'agenda') V.agDate = day === today() ? null : day; } render(); toast(`已保存 ${rows.length} 项`);
-  if (rows.some(x => x.kind === 'event' && +x.r.level === 2)) fullScreenAsk();
 }
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if (!el) return; const M = modal, k = +el.dataset.r;
   switch (el.dataset.act) {
     case 'vOpen': M.text = $('#vText').value; M.open = M.open === k ? -1 : k; drawModal(); break;
     case 'vRm': M.text = $('#vText').value; M.rows.splice(k, 1); M.open = -1; drawModal(); break;
-    case 'vKind': M.text = $('#vText').value; if (M.rows[k].kind !== el.dataset.k) M.rows[k] = toKind(M.rows[k], el.dataset.k); drawModal(); break;
+    case 'vKind': M.text = $('#vText').value; if (M.rows[k].kind !== el.dataset.k) M.rows.splice(k, 1, ...[].concat(toKind(M.rows[k], el.dataset.k))); drawModal(); break;
     case 'vMeal': M.rows[k].meal = el.dataset.k; drawModal(); break;
     case 'vPart': M.rows[k].part = el.dataset.k; drawModal(); break;
     case 'vAdd': M.text = $('#vText').value.trim(); M.rows.push(toKind({ src: M.rows.length ? ' ' : M.text }, 'mem')); M.open = M.rows.length - 1; drawModal(); break;

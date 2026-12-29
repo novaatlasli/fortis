@@ -1,6 +1,6 @@
 :root {
   --sky1: #4ea8ee; --sky2: #8fcdf8; --sky3: #dff3ff; --sun: #ffcf33;
-  --ink: #17233a; --ink2: #4d5a70; --ink3: #8592a6;
+  --ink: #17233a; --ink2: #4d5a70; --ink3: #5f6b83;
   --sheet: rgba(255, 255, 255, .94); --sheet2: rgba(255, 255, 255, .62); --line: rgba(23, 35, 58, .1);
   --head: #10203a; --head2: rgba(16, 32, 58, .72);
   --go: #1f9d6b; --go-bg: rgba(31, 157, 107, .12); --warn: #d98a1c; --warn-bg: rgba(217, 138, 28, .14);
@@ -329,7 +329,7 @@ body.dark .tin.ml .mic { background: #fff; color: #121a36; }
 li.press-card { display: grid; grid-template-columns: 40px 16px 1fr; gap: 10px; }
 .press-card .t { font-size: 13px; color: var(--ink3); text-align: right; padding-top: 2px; } .press-card .tt { font-weight: 700; } .press-card .td { font-size: 13.5px; color: var(--ink2); }
 .press-card .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); margin: 5px 0 0 1px; }
-.press-menu { position: absolute; width: 220px; background: var(--pop); border-radius: 16px; overflow: hidden; box-shadow: 0 14px 36px rgba(0, 0, 0, .28); }
+.press-menu { position: absolute; width: 220px; background: var(--pop); border-radius: 16px; overflow: hidden auto; scrollbar-width: none; box-shadow: 0 14px 36px rgba(0, 0, 0, .28); }
 .press-menu button { width: 100%; height: 48px; border: 0; border-top: 1px solid var(--line); background: none; padding: 0 16px; display: flex; justify-content: space-between; align-items: center; font-size: 16px; color: var(--ink); }
 .press-menu button:first-child { border-top: 0; } .press-menu button.red { color: var(--red); border-top-width: 6px; height: 54px; }
 .press-menu svg { width: 19px; height: 19px; }
@@ -365,7 +365,7 @@ body.dark #fab { background: #e8eefc; color: #1f3b52; }
 /* ---- 0.4.2：层级、反馈、日期滑动 ---- */
 :root { --inset: rgba(23, 35, 58, .055); --edge: rgba(23, 35, 58, .16); } body.dark { --inset: rgba(4, 8, 26, .34); --edge: rgba(255, 255, 255, .2); --ink3: #9aa5c6; }
 .daywrap { overflow: hidden; overflow: clip visible; margin: 0 -14px; padding: 0 14px; }
-#day { position: relative; } .daypane { position: absolute; top: 0; width: 100%; } .daypane > .sheet, #day > .sheet { margin-bottom: 14px; }
+#day { position: relative; touch-action: pan-y; } .daypane { position: absolute; top: 0; width: 100%; } .daypane > .sheet, #day > .sheet { margin-bottom: 14px; }
 .daypane { padding: 0; } #day.moving { will-change: transform; }
 /* 展开的内容属于上一行：缩进、换底色、左侧加线 */
 details.how[open] { background: var(--inset); border-left: 3px solid var(--accent); border-radius: 4px 14px 14px 4px; padding: 10px 12px 12px; margin-top: 10px; }

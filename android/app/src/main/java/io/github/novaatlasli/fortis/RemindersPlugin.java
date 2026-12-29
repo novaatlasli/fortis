@@ -46,9 +46,9 @@ public class RemindersPlugin extends Plugin {
         new Thread(() -> { try { JSObject r = new JSObject(); r.put("now", Tones.get(getContext(), strong(call))); r.put("list", Tones.list(getContext(), strong(call))); call.resolve(r); } catch (JSONException e) { call.reject("铃声列表读取失败"); } }).start();
     }
     @PluginMethod
-    public void playTone(PluginCall call) { new Thread(() -> { try { Tones.play(getContext(), call.getString("id", ""), strong(call)); call.resolve(); } catch (Exception e) { call.reject("这个铃声无法播放"); } }).start(); }
+    public void playTone(PluginCall call) { new Thread(() -> { try { Tones.play(getContext(), call.getString("id", ""), strong(call)); call.resolve(); } catch (Exception e) { call.reject("此铃声无法播放"); } }).start(); }
     @PluginMethod
-    public void stopTone(PluginCall call) { Tones.hush(); call.resolve(); }
+    public void stopTone(PluginCall call) { Tones.quit(); call.resolve(); }
     @PluginMethod
     public void setTone(PluginCall call) { Tones.set(getContext(), strong(call), call.getString("id", "")); Reminders.tidy(getContext()); call.resolve(); }
     @PluginMethod
@@ -64,9 +64,9 @@ public class RemindersPlugin extends Plugin {
             try (android.database.Cursor q = c.getContentResolver().query(u, new String[] { android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null)) { if (q != null && q.moveToFirst() && !q.isNull(0)) name = q.getString(0).replaceAll("\\.[^.]*$", ""); } catch (RuntimeException ignored) { }
             try (InputStream in = c.getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(tmp)) {
                 byte[] b = new byte[1 << 16]; long n = 0; for (int k; (k = in.read(b)) > 0; ) { n += k; if (n > 20_000_000) throw new java.io.IOException("文件超过 20 MB"); out.write(b, 0, k); }
-            } catch (Exception e) { tmp.delete(); call.reject("文件超过 20 MB".equals(e.getMessage()) ? "文件超过 20 MB，请换一个" : "这个文件读不出来"); return; }
-            try { Tones.open(c, Uri.fromFile(tmp), true, false).release(); } catch (Exception e) { tmp.delete(); call.reject("这个文件不能当铃声播放"); return; }
-            File[] old = Tones.dir(c).listFiles(); File to = new File(Tones.dir(c), "custom-" + System.currentTimeMillis()); if (!tmp.renameTo(to)) { tmp.delete(); call.reject("铃声没存上"); return; }
+            } catch (Exception e) { tmp.delete(); call.reject("文件超过 20 MB".equals(e.getMessage()) ? "文件超过 20 MB" : "无法读取此文件"); return; }
+            try { Tones.open(c, Uri.fromFile(tmp), true, false).release(); } catch (Exception e) { tmp.delete(); call.reject("此文件无法用作铃声"); return; }
+            File[] old = Tones.dir(c).listFiles(); File to = new File(Tones.dir(c), "custom-" + System.currentTimeMillis()); if (!tmp.renameTo(to)) { tmp.delete(); call.reject("铃声保存失败"); return; }
             if (old != null) for (File f : old) f.delete();
             Tones.remember(c, name); JSObject r = new JSObject(); r.put("id", "file:" + to.getName()); call.resolve(r);
         }).start();

@@ -32,6 +32,7 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:showWhenLocked="true"
+            android:screenOrientation="portrait"
             android:taskAffinity=""
             android:turnScreenOn="true"
             android:theme="@style/AlarmTheme" />

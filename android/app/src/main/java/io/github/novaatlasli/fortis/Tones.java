@@ -20,6 +20,7 @@ final class Tones {
     private static final String[][] RING = { { "ring_dawn", "晨光" }, { "ring_chime", "铃音" }, { "ring_pulse", "脉冲" } };
     private static final int SYSTEM_MAX = 80;
     private static MediaPlayer trial;
+    private static volatile int turn; // 弹窗已关掉的，准备好了也不再播
     private static final Handler ui = new Handler(Looper.getMainLooper());
 
     private Tones() { }
@@ -51,6 +52,7 @@ final class Tones {
         try {
             RingtoneManager m = new RingtoneManager(c); m.setType(strong ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_NOTIFICATION); Cursor q = m.getCursor();
             for (int i = 0; q != null && i < Math.min(SYSTEM_MAX, q.getCount()); i++) if (q.moveToPosition(i)) out.put(new JSONObject().put("id", "uri:" + m.getRingtoneUri(i)).put("name", q.getString(RingtoneManager.TITLE_COLUMN_INDEX)).put("from", "system"));
+            if (q != null) q.close();
         } catch (RuntimeException ignored) { } // 个别系统不给列表，自带的仍可用
         return out;
     }
@@ -65,8 +67,9 @@ final class Tones {
     }
     /** 试听，最多 8 秒。 */
     static synchronized void play(Context c, String id, boolean strong) throws java.io.IOException {
-        hush(); Uri u = uri(c, id); if (u == null) throw new java.io.IOException("找不到这个铃声"); final MediaPlayer p = open(c, u, strong, false); trial = p; p.setOnCompletionListener(x -> hush(p)); p.start(); ui.postDelayed(() -> hush(p), 8000);
+        hush(); int mine = ++turn; Uri u = uri(c, id); if (u == null) throw new java.io.IOException("铃声不存在"); final MediaPlayer p = open(c, u, strong, false); if (mine != turn) { p.release(); return; } trial = p; p.setOnCompletionListener(x -> hush(p)); p.start(); ui.postDelayed(() -> hush(p), 8000);
     }
+    static void quit() { turn++; hush(); }
     static synchronized void hush() { if (trial != null) hush(trial); }
     private static synchronized void hush(MediaPlayer p) { if (trial != p) return; trial = null; try { p.stop(); } catch (IllegalStateException ignored) { } p.release(); }
 }

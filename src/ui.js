@@ -105,10 +105,10 @@ function toastUndo(msg, fn) {
 const copyText = t => N.copy(t).then(() => toast('已复制'), () => toast('复制失败'));
 const PRESS = {
   ev(id) {
-    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const openPk = t => { document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click(); const f = document.querySelector(`#modal .pkf[data-t=${t}]`); if (f) pkOpen(f); }; const old = JSON.stringify(ev), at = S.agenda.indexOf(ev);
+    const ev = S.agenda.find(x => x.id === id); if (!ev) return null; const d = agDate(), once = !ev.repeat || ev.repeat === 'once'; const openPk = t => { editEvent(id); const f = document.querySelector(`#modal .pkf[data-t=${t}]`); if (f) pkOpen(f); }; const old = JSON.stringify(ev), at = S.agenda.indexOf(ev);
     const undo = () => { const o = JSON.parse(old), i = S.agenda.findIndex(x => x.id === id); if (i >= 0) S.agenda[i] = o; else S.agenda.splice(at, 0, o); agChanged(); }; // 只还原这一条
     const go = msg => { agChanged(); toastUndo(msg, undo); };
-    return [['编辑', 'edit', () => document.querySelector(`[data-act=agEdit][data-id="${id}"]`).click()],
+    return [['编辑', 'edit', () => editEvent(id)],
       once && ev.time && ['推迟 1 小时', 'later', () => { const t = mins(ev.time) + 60; if (ev.end) ev.end = fmt(mins(ev.end) + 60); ev.time = fmt(t); if (t >= 1440) ev.date = addDays(ev.date, 1); go(`已推迟到 ${ev.time}`); }],
       ['重复', 'rep', () => openPk('repeat')],
       once && ['移到明天', 'arrow', () => { const n = addDays(ev.date < today() ? today() : ev.date, 1); if (ev.dateEnd) ev.dateEnd = addDays(ev.dateEnd, diffDays(ev.date, n)); ev.date = n; go(`已移到 ${shortDate(n)}`); }],
@@ -138,13 +138,14 @@ const PRESS = {
 };
 function agChanged() { save(); scheduleAgenda(); render(); }
 function openPress(el) {
-  const items = PRESS[el.dataset.press] && PRESS[el.dataset.press](el.dataset.id, el); if (!items) return; N.buzz(25);
+  const items = PRESS[el.dataset.press] && PRESS[el.dataset.press](el.dataset.id, el); if (!items) return; if (sw && !sw.busy) swBack(); N.buzz(25);
   const r = el.getBoundingClientRect(), root = document.createElement('div'); root.id = 'press'; root.innerHTML = '<div class="press-bg"></div>';
   const card = el.cloneNode(true); card.removeAttribute('data-act'); card.removeAttribute('data-press'); card.classList.add('press-card'); const hBig = Math.min(r.height, 180);
   const menu = document.createElement('div'); menu.className = 'press-menu'; menu.setAttribute('role', 'menu');
   menu.innerHTML = items.map(([t, ic, , red], i) => `<button type="button" role="menuitem" data-i="${i}" class="${red ? 'red' : ''}">${t}${I[ic]}</button>`).join('');
   const mh = items.length * 49 + 12, vh = window.innerHeight; let top = Math.max(16, Math.min(r.top, vh - hBig - mh - 32));
   card.style.cssText = `top:${top}px;left:${r.left - 6}px;width:${r.width + 12}px;max-height:${hBig + 16}px`; menu.style.cssText = `top:${top + hBig + 26}px;left:${Math.max(12, r.left - 6)}px`;
+  const room = vh - (top + hBig + 26) - 12; if (room < Math.min(mh, 200)) menu.style.top = Math.max(12, vh - mh - 12) + 'px'; menu.style.maxHeight = (room < Math.min(mh, 200) ? vh - 24 : room) + 'px'; // 横屏放不下时可以滚动
   root.append(card, menu); document.body.appendChild(root); const close = () => root.remove();
   root.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-i]'); if (b) { close(); items[+b.dataset.i][2](); } else if (Date.now() - t0 > 350) close(); }); const t0 = Date.now();
 }
@@ -176,12 +177,12 @@ let sw = null;
 const dayTo = dir => { const n = addDays(agDate(), dir); return n < today() ? null : n; };
 const paneOf = dir => { const n = dayTo(dir); if (!n) return null; const p = document.createElement('div'); p.className = 'daypane'; p.style.left = `${dir * 100}%`; p.setAttribute('aria-hidden', 'true'); p.innerHTML = agendaDay(n); return p; };
 document.addEventListener('touchstart', e => {
-  if (sw && sw.busy) return; sw = null; if (modal || V.mode || pressOpen() || V.tab !== 'agenda' || e.touches.length !== 1) return;
+  if (sw && sw.busy) return; if (sw && sw.on) { swBack(); return; } sw = null; if (modal || V.mode || pressOpen() || V.tab !== 'agenda' || e.touches.length !== 1) return;
   const t = e.touches[0], w = window.innerWidth, el = e.target.closest('#day'); if (!el || t.clientX < 24 || t.clientX > w - 24) return;
   sw = { el, x: t.clientX, y: t.clientY, t: Date.now(), on: false, dx: 0 };
 }, { passive: true });
 document.addEventListener('touchmove', e => {
-  if (!sw || sw.busy) return; if (e.touches.length !== 1) { swBack(); return; } const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+  if (!sw || sw.busy) return; if (e.touches.length !== 1 || pressOpen()) { swBack(); return; } const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
   if (!sw.on) {
     if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } if (Math.abs(dx) < 12) return;
     sw.on = true; sw.x = t.clientX; clearTimeout(prT); prXY = null; sw.panes = [-1, 1].map(paneOf); sw.panes.forEach(p => p && sw.el.appendChild(p)); return;

@@ -590,7 +590,7 @@ function planSet() {
       ${PK.row('time', '起床', 'data-binds="wake"', st.wake)}${PK.row('time', '训练', 'data-binds="train"', st.train)}${PK.row('time', '睡觉', 'data-binds="sleep"', st.sleep)}${PK.row('date', '计划开始日', 'data-binds="start"', st.start)}</section>
     ${remindSettings()}
     ${voiceSettings()}
-    <section class="sheet"><h2>语音按钮</h2><div class="check"><button class="box ${st.fab === false ? '' : 'on'}" data-act="fabToggle" aria-pressed="${st.fab !== false}" aria-label="悬浮语音按钮"></button><span class="lab">悬浮语音按钮<small>可拖动；推向屏幕边缘即可收起，点一下恢复</small></span></div></section>
+    <section class="sheet"><h2>语音按钮</h2><div class="check"><button class="box ${st.fab === false ? '' : 'on'}" data-act="fabToggle" aria-pressed="${st.fab !== false}" aria-label="悬浮语音按钮"></button><span class="lab">悬浮语音按钮<small>可拖动；推向屏幕边缘可收起，点按恢复</small></span></div></section>
     ${memorySettings()}
     <section class="sheet"><h2>看看不同时段的样子</h2><div class="row wrap">${BANDS.map(b => `<button class="chip ${S.previewBand === b.id ? 'on' : ''}" data-act="preview" data-b="${b.id}">${b.name}</button>`).join('')}
       <button class="chip ${!S.previewBand ? 'on' : ''}" data-act="preview" data-b="">跟随时间</button></div></section>
@@ -619,7 +619,7 @@ function recordSet(s, key, ex, k, v) {
 }
 
 /* ---------- 浮层：记次数、计时 ---------- */
-let modal = null, toneOn = false;
+let modal = null, toneOn = null;
 function openPad(key, ex, k) {
   const s = viewDate(); const lg = logOf(s, true); const rec = lg.sets[key] || { lvl: EX[ex].ladder ? lvlOf(ex) : null, reps: [] };
   const step = EX[ex].ladder ? EX[ex].ladder[lvlOf(ex)] : null; const unit = (step && step.unit) || EX[ex].unit || '个';
@@ -629,7 +629,8 @@ function openPad(key, ex, k) {
 }
 function drawModal() {
   fabDraw();
-  let root = $('#modal'); if (toneOn && !(modal && modal.kind === 'tone')) { toneOn = false; N.P('Reminders').stopTone().catch(() => {}); }
+  let root = $('#modal'); if (toneOn && !(modal && modal.kind === 'tone')) toneClose();
+  if (modal && modal.kind === 'tone') toneOn = modal;
   root.classList.toggle('still', !!(modal && root.firstChild)); if (!modal) { root.innerHTML = ''; return; }
   if (modal.kind === 'pad') {
     const quick = modal.unit === '秒' ? [15, 20, 30, 45, 60, 90, 120, 150] : [3, 5, 6, 8, 10, 12, 15, 20];

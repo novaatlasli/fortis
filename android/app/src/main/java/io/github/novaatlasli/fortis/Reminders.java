@@ -11,7 +11,6 @@ import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
-import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -29,7 +28,7 @@ import org.json.JSONObject;
 final class Reminders {
     static final int QUIET = 0, NORMAL = 1, STRONG = 2;
     static final String FIRE = "io.github.novaatlasli.fortis.FIRE", HUSH = "io.github.novaatlasli.fortis.HUSH", STOP = "io.github.novaatlasli.fortis.STOP", SNOOZE = "io.github.novaatlasli.fortis.SNOOZE",
-        OLD_STOP = "io.github.novaatlasli.fortis.OLD_STOP", OLD_SNOOZE = "io.github.novaatlasli.fortis.OLD_SNOOZE";
+        OLD_STOP = "io.github.novaatlasli.fortis.OLD_STOP", OLD_SNOOZE = "io.github.novaatlasli.fortis.OLD_SNOOZE", OLD_HUSH = "io.github.novaatlasli.fortis.OLD_HUSH", SEEN = "io.github.novaatlasli.fortis.SEEN";
     private static final int WINDOW = 60, LOG_MAX = 200;
     static final long HUSH_AFTER = 3 * 60000L;
     private static final long LATE_OK = 60 * 60000L, SNOOZE_MS = 10 * 60000L;
@@ -90,7 +89,7 @@ final class Reminders {
                 if (armed.length() > 0) armed.append(','); armed.append(id);
             }
             prefs(c).edit().putString("armed", armed.toString()).putString("items", keep.toString()).commit();
-            for (JSONObject o : missed) { if (now - when(o) <= LATE_OK) show(c, o, true); else log(c, o, 0); }
+            for (JSONObject o : missed) { if (now - when(o) <= LATE_OK) show(c, o, true); else { log(c, o, 0); if (now - when(o) < 48 * 3600000L && merges(o.optString("type", "event"))) try { post(c, new JSONObject(o.toString()).put("body", "关机期间错过的提醒"), QUIET); } catch (JSONException ignored) { } } }
         }
     }
 
@@ -121,25 +120,35 @@ final class Reminders {
     private static boolean merges(String type) { return type.equals("event") || type.equals("deadline"); }
     private static long keep(String type) { return merges(type) || type.equals("app") ? 0 : type.equals("study") ? 60 * 60000L : 3 * 60 * 60000L; } // 过时的自动消失
 
+    /* 没看的条目自己存一份：连着发两条时，系统的通知列表来不及更新，靠它会漏 */
+    private static JSONArray unseen(Context c, String type) { try { return new JSONArray(prefs(c).getString("unseen." + type, "[]")); } catch (JSONException e) { return new JSONArray(); } }
+    static void seen(Context c, String type) { if (type != null) synchronized (LOCK) { prefs(c).edit().remove("unseen." + type).commit(); } }
+
     /** 普通和静默提醒，以及强提醒没处理时留下的一条。 */
     static void post(Context c, JSONObject o, int level) {
-        String type = o.optString("type", "event"), title = o.optString("title"), body = o.optString("body"); int id = slot(type); long at = when(o);
-        JSONArray lines = new JSONArray();
-        try {
-            lines.put(new JSONObject().put("title", title).put("line", new SimpleDateFormat("HH:mm", Locale.US).format(new Date(at)) + "  " + title));
-            if (merges(type)) for (StatusBarNotification s : manager(c).getActiveNotifications()) {
-                if (s.getId() != id || s.getTag() != null) continue;
-                JSONArray old = new JSONArray(s.getNotification().extras.getString("fortis.lines", "[]"));
-                for (int i = 0; i < old.length() && lines.length() < 6; i++) if (!old.getJSONObject(i).optString("title").equals(title)) lines.put(old.getJSONObject(i));
-            }
-        } catch (JSONException | RuntimeException ignored) { }
-        NotificationCompat.Builder b = base(c, channel(c, level), title, body, at).setGroup("r-" + id).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(level == QUIET ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH);
-        android.os.Bundle x = new android.os.Bundle(); x.putString("fortis.lines", lines.toString()); b.addExtras(x);
-        if (lines.length() > 1) {
-            NotificationCompat.InboxStyle in = new NotificationCompat.InboxStyle().setBigContentTitle((type.equals("deadline") ? "截止日期" : "日程") + " · " + lines.length() + " 项");
-            for (int i = 0; i < lines.length(); i++) in.addLine(lines.optJSONObject(i).optString("line"));
-            b.setStyle(in).setNumber(lines.length());
+        String type = o.optString("type", "event"); JSONArray l = new JSONArray(); long now = System.currentTimeMillis();
+        if (merges(type)) synchronized (LOCK) {
+            l.put(o); JSONArray old = unseen(c, type);
+            for (int i = 0; i < old.length() && l.length() < 40; i++) { JSONObject x = old.optJSONObject(i); if (x != null && now - when(x) < 48 * 3600000L && !(x.optString("title").equals(o.optString("title")) && line(x).equals(line(o)))) l.put(x); }
+            prefs(c).edit().putString("unseen." + type, l.toString()).commit();
+        } else l.put(o);
+        draw(c, type, l, level, true);
+    }
+    /** 日程自己的日期和时间，由内容层给出；没有时用提醒的时刻。 */
+    private static String line(JSONObject o) { String s = o.optString("line"); return s.isEmpty() ? new SimpleDateFormat("M/d HH:mm", Locale.US).format(new Date(when(o))) + "  " + o.optString("title") : s; }
+    private static void draw(Context c, String type, JSONArray l, int level, boolean alert) {
+        JSONObject o = l.optJSONObject(0); if (o == null) return; int id = slot(type), n = l.length(); String body = o.optString("body");
+        NotificationCompat.Builder b = base(c, channel(c, level), o.optString("title"), n > 1 ? body + (body.isEmpty() ? "" : "　") + "另有 " + (n - 1) + " 项" : body, when(o)).setGroup("r-" + id).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(level == QUIET ? NotificationCompat.PRIORITY_LOW : NotificationCompat.PRIORITY_HIGH).setSilent(!alert);
+        if (n > 1) {
+            NotificationCompat.InboxStyle in = new NotificationCompat.InboxStyle().setBigContentTitle((type.equals("deadline") ? "截止日期" : "日程") + " · " + n + " 项");
+            for (int i = 0; i < Math.min(6, n); i++) in.addLine(line(l.optJSONObject(i)));
+            if (n > 6) in.setSummaryText("另有 " + (n - 6) + " 项");
+            b.setStyle(in).setNumber(n);
+        }
+        if (merges(type)) {
+            b.setDeleteIntent(PendingIntent.getBroadcast(c, id, to(c, SEEN).putExtra("type", type), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            b.setContentIntent(PendingIntent.getActivity(c, id, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("seen", type), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
         if (keep(type) > 0) b.setTimeoutAfter(keep(type));
         send(c, id, b.build());
@@ -163,23 +172,28 @@ final class Reminders {
     /** 备用：系统不让启动响铃服务时，仍用通知自己响。 */
     static void postStrong(Context c, JSONObject o) {
         int id = 200 + o.optInt("id") % 700; String j = o.toString();
-        NotificationManager m = manager(c); if (m.getNotificationChannel("strong") == null) {
-            NotificationChannel s = new NotificationChannel("strong", "强提醒（备用）", NotificationManager.IMPORTANCE_HIGH);
+        NotificationManager m = manager(c); if (m.getNotificationChannel("strong-2") == null) {
+            NotificationChannel s = new NotificationChannel("strong-2", "强提醒（备用）", NotificationManager.IMPORTANCE_HIGH);
             s.setSound(Tones.fallback(c, true), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             s.enableVibration(true); s.setVibrationPattern(new long[] { 0, 600, 400, 600, 1200 }); s.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC); m.createNotificationChannel(s);
         }
         PendingIntent stop = PendingIntent.getBroadcast(c, id, to(c, OLD_STOP).putExtra("id", id).putExtra("item", j), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT), later = PendingIntent.getBroadcast(c, id, to(c, OLD_SNOOZE).putExtra("id", id).putExtra("item", j), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = base(c, "strong", o.optString("title"), o.optString("body"), when(o)).setGroup("r-" + id).setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).setTimeoutAfter(HUSH_AFTER).addAction(0, "停止", stop).addAction(0, "10 分钟后", later).build();
+        Notification n = base(c, "strong-2", o.optString("title"), o.optString("body"), when(o)).setGroup("r-" + id).setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).addAction(0, "停止", stop).addAction(0, "10 分钟后", later).build();
         n.flags |= Notification.FLAG_INSISTENT; send(c, id, n);
+        PendingIntent quiet = PendingIntent.getBroadcast(c, id, to(c, OLD_HUSH).putExtra("id", id).putExtra("item", j), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT); // 三分钟后转成静默通知，不能直接消失
+        ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + HUSH_AFTER, quiet);
     }
-    static void answer(Context c, Intent i, boolean later) { manager(c).cancel(i.getIntExtra("id", 0)); if (later) try { again(c, new JSONObject(i.getStringExtra("item"))); } catch (JSONException | RuntimeException ignored) { } }
+    static void answer(Context c, Intent i) {
+        int id = i.getIntExtra("id", 0); String a = i.getAction(); manager(c).cancel(id); if (!OLD_HUSH.equals(a)) ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(PendingIntent.getBroadcast(c, id, to(c, OLD_HUSH), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        try { JSONObject o = new JSONObject(i.getStringExtra("item")); if (OLD_SNOOZE.equals(a)) again(c, o); else if (OLD_HUSH.equals(a)) leave(c, o); } catch (JSONException | RuntimeException ignored) { }
+    }
 
     /** 十分钟后再响。编号从 1000 起找一个没用到的，几条一起推迟也不会互相盖掉。 */
     static void again(Context c, JSONObject o) {
         try { synchronized (LOCK) {
             JSONArray a = read(c, "items"); java.util.Set<Integer> used = new java.util.HashSet<>(); for (int i = 0; i < a.length(); i++) used.add(a.getJSONObject(i).optInt("id"));
             int id = 1000 + o.optInt("id") % 900; while (used.contains(id)) id = id < 1899 ? id + 1 : 1000;
-            put(c, new JSONObject().put("id", id).put("at", System.currentTimeMillis() + SNOOZE_MS).put("title", o.optString("title")).put("body", o.optString("body").replace("（延迟送达）", "")).put("level", STRONG).put("type", o.optString("type", "event")));
+            put(c, new JSONObject().put("id", id).put("at", System.currentTimeMillis() + SNOOZE_MS).put("title", o.optString("title")).put("body", o.optString("body").replace("（延迟送达）", "")).put("level", STRONG).put("type", o.optString("type", "event")).put("line", o.optString("line")));
         } } catch (JSONException ignored) { }
     }
     static void leave(Context c, JSONObject o) { post(c, o, QUIET); }
@@ -228,8 +242,11 @@ final class Reminders {
     /** 换铃声或升级后，删掉不用的类别；0.4.0 以前的通知组件已经移除，它留下的数据和通知一并清掉。 */
     static void tidy(Context c) {
         NotificationManager m = manager(c); String now = channel(c, NORMAL); channel(c, QUIET); channelRing(c, true); channelRing(c, false);
-        for (NotificationChannel n : m.getNotificationChannels()) { String id = n.getId(); if (id.equals("normal") || id.equals("default") || (id.startsWith("normal-") && !id.equals(now)) || (id.equals("strong") && !prefs(c).getBoolean("tidied", false))) m.deleteNotificationChannel(id); }
+        boolean gone = false; for (NotificationChannel n : m.getNotificationChannels()) { String id = n.getId(); if (id.equals("normal") || id.equals("default") || id.equals("strong") || (id.startsWith("normal-") && !id.equals(now))) { m.deleteNotificationChannel(id); gone = true; } }
+        if (gone) for (String t : TYPES) if (merges(t) && unseen(c, t).length() > 0) draw(c, t, unseen(c, t), NORMAL, false); // 删类别会带走通知栏里的通知，没看的重新放回去，不再响
         if (!prefs(c).getBoolean("tidied", false)) { for (int i = 1; i <= 4; i++) m.cancel(i); c.getSharedPreferences("NOTIFICATION_STORE", Context.MODE_PRIVATE).edit().clear().commit(); prefs(c).edit().putBoolean("tidied", true).commit(); }
     }
+    /** 从 0.4.0 以前覆盖安装：旧提醒已失效，新的要打开一次应用才排上。 */
+    static void upgraded(Context c) { if (prefs(c).getString("items", null) == null && c.getDatabasePath("fortis.db").exists()) try { post(c, new JSONObject().put("type", "app").put("title", "Fortis 已更新").put("body", "打开一次即可恢复日程和训练提醒。").put("at", System.currentTimeMillis()), QUIET); } catch (JSONException ignored) { } }
     static JSONArray channelState(Context c) throws JSONException { JSONArray a = new JSONArray(); for (NotificationChannel n : manager(c).getNotificationChannels()) a.put(new JSONObject().put("name", String.valueOf(n.getName())).put("on", n.getImportance())); return a; }
 }

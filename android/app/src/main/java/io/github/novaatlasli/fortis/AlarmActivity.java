@@ -44,6 +44,7 @@ public class AlarmActivity extends Activity {
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); draw(); }
     @Override protected void onResume() { super.onResume(); front = true; RingService.shown(this); }
     @Override protected void onPause() { front = false; super.onPause(); }
+    @Override protected void onStop() { super.onStop(); RingService.recheck(); }
 
     /** 音量键：先让它安静，页面留着。 */
     @Override public boolean onKeyDown(int code, KeyEvent e) { if (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP) { RingService.mute(); return true; } return super.onKeyDown(code, e); }
@@ -59,13 +60,15 @@ public class AlarmActivity extends Activity {
     }
     private void draw() {
         List<JSONObject> l = RingService.items(this); if (l.isEmpty()) { finish(); return; } JSONObject o = l.get(l.size() - 1);
-        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); v.setBackgroundColor(NAVY); v.setPadding(dp(28), dp(88), dp(28), dp(52));
-        v.addView(text("强提醒", 15, 0xffb9ccdb, false));
-        TextView t = text(o.optString("title"), 34, Color.WHITE, true); t.setPadding(0, dp(12), 0, 0); t.setMaxLines(4); v.addView(t);
-        TextView s = text(o.optString("body"), 18, 0xffc9d7e2, false); s.setPadding(0, dp(12), 0, 0); s.setMaxLines(4); v.addView(s);
-        if (l.size() > 1) { TextView m = text("同时提醒：" + RingService.titles(l.subList(0, l.size() - 1)), 16, 0xffc9d7e2, false); m.setPadding(0, dp(12), 0, 0); m.setMaxLines(3); v.addView(m); }
+        LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); v.setBackgroundColor(NAVY); boolean low = getResources().getConfiguration().screenHeightDp < 520; v.setPadding(dp(28), dp(low ? 36 : 88), dp(28), dp(low ? 28 : 52));
+        LinearLayout in = new LinearLayout(this); in.setOrientation(LinearLayout.VERTICAL); // 文字太长时在这里滚动，按钮始终留在底部
+        in.addView(text("强提醒", 15, 0xffb9ccdb, false));
+        TextView t = text(o.optString("title"), 34, Color.WHITE, true); t.setPadding(0, dp(12), 0, 0); t.setMaxLines(4); in.addView(t);
+        TextView s = text(o.optString("body"), 18, 0xffc9d7e2, false); s.setPadding(0, dp(12), 0, 0); s.setMaxLines(4); in.addView(s);
+        if (l.size() > 1) { TextView m = text("同时提醒：" + RingService.titles(l.subList(0, l.size() - 1)), 16, 0xffc9d7e2, false); m.setPadding(0, dp(12), 0, 0); m.setMaxLines(3); in.addView(m); }
         TextView c = text(new SimpleDateFormat("HH:mm", Locale.US).format(new Date(Reminders.when(o))), 76, Color.WHITE, true); c.setGravity(Gravity.CENTER);
-        v.addView(c, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        in.addView(c, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        android.widget.ScrollView sc = new android.widget.ScrollView(this); sc.setFillViewport(true); sc.setVerticalScrollBarEnabled(false); sc.addView(in); v.addView(sc, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         v.addView(button("停止", Color.WHITE, NAVY, 64, 20, x -> { RingService.stop(this); finish(); }));
         v.addView(button("10 分钟后", 0x29ffffff, Color.WHITE, 56, 17, x -> { RingService.snooze(this); finish(); }));
         setContentView(v);
