@@ -27,6 +27,9 @@ import org.json.JSONException;
 
 @CapacitorPlugin(name = "Reminders", permissions = { @Permission(alias = "notify", strings = { Manifest.permission.POST_NOTIFICATIONS }) })
 public class RemindersPlugin extends Plugin {
+    /** 所有插件共用一条线程；排提醒要登记几十个闹钟，单独排队做，免得挡住数据库写入。 */
+    private final java.util.concurrent.ExecutorService line = java.util.concurrent.Executors.newSingleThreadExecutor();
+
     @Override
     public void load() { try { Reminders.tidy(getContext()); RingService.recover(getContext()); } catch (RuntimeException ignored) { } }
 
@@ -74,15 +77,17 @@ public class RemindersPlugin extends Plugin {
 
     @PluginMethod
     public void setAll(PluginCall call) {
-        try { Reminders.setAll(getContext(), call.getArray("list", new JSArray())); JSObject r = new JSObject(); r.put("armed", Reminders.armed(getContext())); call.resolve(r); }
-        catch (Exception e) { call.reject("提醒没有排上：" + e.getMessage()); }
+        line.execute(() -> {
+            try { Reminders.setAll(getContext(), call.getArray("list", new JSArray())); JSObject r = new JSObject(); r.put("armed", Reminders.armed(getContext())); call.resolve(r); }
+            catch (Exception e) { call.reject("提醒没有排上：" + e.getMessage()); }
+        });
     }
     @PluginMethod
     public void put(PluginCall call) {
-        try { Reminders.put(getContext(), call.getData()); call.resolve(); } catch (JSONException | RuntimeException e) { call.reject("提醒没有排上：" + e.getMessage()); }
+        line.execute(() -> { try { Reminders.put(getContext(), call.getData()); call.resolve(); } catch (JSONException | RuntimeException e) { call.reject("提醒没有排上：" + e.getMessage()); } });
     }
     @PluginMethod
-    public void cancel(PluginCall call) { Integer id = call.getInt("id"); if (id != null) Reminders.remove(getContext(), id); call.resolve(); }
+    public void cancel(PluginCall call) { line.execute(() -> { Integer id = call.getInt("id"); if (id != null) Reminders.remove(getContext(), id); call.resolve(); }); }
     @PluginMethod
     public void log(PluginCall call) { JSObject r = new JSObject(); r.put("list", Reminders.log(getContext())); r.put("armed", Reminders.armed(getContext())); call.resolve(r); }
 
