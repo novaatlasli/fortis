@@ -103,6 +103,10 @@ await ring(956, '没处理甲'); await ring(957, '没处理乙', 10500); await l
 // 三、应用通知被整个关掉（相当于华为的“静默通知”更严的情况）
 await start(); soft(() => sh(`cmd appops set ${PKG} POST_NOTIFICATION ignore`)); await ring(954, '通知关闭测试'); await lock(); const f4 = await until(() => /AlarmActivity/.test(resumed()), 40); ok(f4 && sound(), '应用通知被关闭：强提醒仍全屏并响铃'); if (!f4) why(); await tapUi(/^停止$/); soft(() => sh(`cmd appops set ${PKG} POST_NOTIFICATION allow`)); await unlock();
 sh('cmd notification set_dnd off'); await start(); console.log('响铃记录', JSON.stringify(await js("N.diag().then(d => d.rings)")));
+// 应用内响铃音量：响的时候调到设定值，停止后恢复手机原来的闹钟音量
+await start(); const vol = async () => { const d = await js('N.diag()'); return [d.alarmVol, d.alarmMax]; }; const v0 = await vol(), want = v0[0] > v0[1] / 2 ? 20 : 90; await js(`N.P('Reminders').setVolume({ v: ${want} }).then(() => 1)`);
+await ring(970, '音量测试', 6000); await until(() => ringing() && sound(), 30); await sleep(1500); const v1 = await vol(); await js("N.P('Reminders').cancel({ id: 970 }).then(() => 1)"); await until(() => !ringing(), 15); await sleep(1500); const v2 = await vol();
+ok(v1[0] === Math.max(1, Math.round(v0[1] * want / 100)) && v2[0] === v0[0], '响铃音量按设定，停止后恢复', [v0, want, v1, v2]);
 // 四、同类只占一条
 soft(() => sh('service call notification 1')); await js("Promise.all([['a', 'event', '吃药'], ['b', 'event', '开会'], ['c', 'bed', '该上床了'], ['d', 'bed', '该上床了']].map(([k, type, title], i) => N.P('Reminders').put({ id: 960 + i, at: Date.now() + 4000 + i * 2500, title, body: '正文', level: 1, type }))).then(() => 1)"); await sleep(16000);
 const posted = sh('dumpsys notification --noredact').split('NotificationRecord(').filter(x => x.startsWith('0x') && x.includes(PKG)); const tt = posted.map(x => (x.match(/android\.title=[^\n]*/) || [''])[0]); ok(tt.filter(x => /吃药|开会/.test(x)).length === 1 && posted.some(x => /吃药/.test(x) && /开会/.test(x)) && tt.filter(x => /该上床了/.test(x)).length === 1, '同类通知并成一条，不同类各一条', tt); soft(() => sh('cmd statusbar expand-notifications')); await sleep(1500); shot('merged'); soft(() => sh('cmd statusbar collapse'));

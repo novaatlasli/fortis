@@ -33,7 +33,7 @@ with sync_playwright() as p:
         g.wait_for_timeout(60); m=g.evaluate(box); cd.send('Input.dispatchTouchEvent',{'type':end,'touchPoints':[]}); g.wait_for_timeout(350); w(500); return m
     rest=g.evaluate(box); m1=drag(300,120); d1=g.evaluate('diffDays(today(),agDate())'); m2=drag(80,280); d2=g.evaluate('diffDays(today(),agDate())'); drag(80,280); d3=g.evaluate('diffDays(today(),agDate())'); drag(300,120,'touchCancel'); d4=g.evaluate('diffDays(today(),agDate())')
     put('滑动', m1==rest and m2==rest, d1, d2, d3, d4, g.evaluate("document.querySelectorAll('.daypane').length"))
-    drag(300,120,y=g.evaluate("document.querySelector('.page-title').getBoundingClientRect().top+10")); a=g.evaluate('diffDays(today(),agDate())'); g.evaluate("V.tab='plan';V.planSub='food';render()"); drag(300,120); put('别处不滑', a, g.evaluate('V.planSub'))
+    g.evaluate('V.agDate=null;render()'); drag(300,120,y=g.evaluate("document.querySelector('.page-title').getBoundingClientRect().top+10")); a=g.evaluate('diffDays(today(),agDate())'); g.evaluate("V.tab='plan';V.planSub='food';render();scrollTo(0,0)"); drag(300,120,y=640); s1=g.evaluate('V.planSub'); drag(110,320,y=640); s2=g.evaluate('V.planSub'); g.evaluate("V.planSub='phase';render()"); drag(110,320,y=640); drag(300,120,y=640); s3=g.evaluate('V.planSub'); g.evaluate("V.planSub='ex';render();scrollTo(0,900)"); drag(300,120,y=640); s4=g.evaluate("V.planSub==='special' && Math.abs(document.querySelector('#day').getBoundingClientRect().top-12)<3"); put('栏目滑动', a, s1, s2, s3, s4)
     g.evaluate("V.agDate=addDays(today(),40);V.tab='agenda';render()"); put('远日期', g.evaluate("document.querySelector('.day-strip .on').dataset.d===agDate() && document.querySelector('.day-strip .chip').textContent.startsWith('今天')")); g.evaluate("V.agDate=null;render()")
     g.evaluate("openVoice('肩膀有点疼')"); ks=[]
     for k in ['event','food','water','mem','body']:
@@ -42,7 +42,7 @@ with sync_playwright() as p:
     fb=g.locator('#fab').bounding_box(); X,Y=fb['x']+29,fb['y']+29; l=X<195; g.mouse.move(X,Y); g.mouse.down(); g.mouse.move(X+(-30 if l else 30),Y,steps=4); g.mouse.up(); w(50); k1=g.evaluate("S.settings.fabDock"); fb=g.locator('#fab').bounding_box(); g.mouse.click(fb['x']+9,fb['y']+30); w(400); put('贴边', k1, g.evaluate("S.settings.fabDock"), g.evaluate('Rec.on'))
     g.evaluate("S.agenda.push({id:'w1',title:'羽毛球',date:today(),time:'19:00',end:'',repeat:'daily',days:[],remind:10,note:''});render()")
     menu=lambda kind,i:g.evaluate(f"(()=>{{const m=PRESS.{kind}('{i}');return m.map(x=>x[0]).join('/')}})()"); put('菜单', menu('ev','w1')); put('计划菜单', menu('base','bed'))
-    g.evaluate("PRESS.base('bed').find(x=>x[0]==='每天隐藏')[2]()"); h1=g.evaluate("!!document.querySelector('[data-press=base][data-id=bed]')"); g.click('#undo button'); put('每天隐藏', h1, g.evaluate("!!document.querySelector('[data-press=base][data-id=bed]')"))
+    g.evaluate("PRESS.base('bed').find(x=>x[0]==='删除')[2]()"); h1=g.evaluate("!!document.querySelector('[data-press=base][data-id=bed]')"); g.click('#undo button'); put('删除计划项', h1, g.evaluate("!!document.querySelector('[data-press=base][data-id=bed]')"))
     g.evaluate("PRESS.ev('w1').find(x=>x[0]==='复制一项')[2]()"); put('复制一项', g.evaluate("S.agenda.slice(-1)[0].repeat+(S.agenda.slice(-1)[0].id!=='w1')"))
     put('引导', g.evaluate("""['huawei','xiaomi','samsung','google'].map(m=>{Base.diag={maker:m,brand:m,battery:true};return bgOk()}).join()+','+(()=>{Base.diag={maker:'huawei',battery:false};Dev.set('bg');return bgOk()&&!JSON.stringify(S).includes('bgOk')})()"""))
     kinds=lambda t,k:g.evaluate(f"[].concat(toKind({{kind:'event',r:{{title:'x'}},src:'{t}'}},'{k}')).map(x=>x.kind==='water'?'水'+x.ml:x.r.name).join('+')"); put('改成饮食', kinds('中午12点吃鸡胸100克和米饭一碗','food'), kinds('今天晚上七点吃牛排和沙拉','food'), kinds('番茄炒蛋盖饭','food'))
@@ -54,8 +54,8 @@ with sync_playwright() as p:
     sv=lambda js:(g.evaluate(f"openVoice('x');modal.rows=[{js}];drawModal();voiceSave()"), g.wait_for_timeout(50), g.evaluate("(()=>{const r=(modal?'拦下':'已存')+$('#toast').textContent;modal=null;drawModal();return r})()"))[2]
     put('保存校验', sv("{kind:'food',meal:'l',r:{name:' ',kcal:'',p:''}}"), sv("{kind:'water',ml:-500}"), sv("{kind:'mem',tier:'daily',text:' '}"), sv("{kind:'mem',tier:'daily',text:' '},{kind:'water',ml:200}"))
     b.close()
-want = {'日期': '12月30日 周三', '重复': 'weekly3,5', '推迟': '16:00', '撤销': '15:00', '归类': 'event:开会 / body:肩部不适 / food:番茄炒蛋 / food:米饭 / water:500 ml', '取消': '1,,false', '滑动': (True, 1, 0, 0, 0, 0), '别处不滑': (0, 'food'), '远日期': True, '改类别': 'event:肩膀有点疼 food:肩膀有点疼 water:250 mem:肩膀有点疼 body:肩', '手动添加': '1嗯嗯', '贴边': (True, False, False),
-  '菜单': '编辑/重复/提醒方式/跳过这一次/复制一项/复制文字/删除全部', '计划菜单': '编辑/推迟 1 小时/提醒方式/当天隐藏/每天隐藏', '每天隐藏': (False, True), '复制一项': 'oncetrue', '引导': 'false,false,true,true,true', '改过的字': '15:00', '两指': '0', '斜滑不滚动': True, '菜单打开时不翻页': 0, '提醒方式': True, '保存校验': ('拦下请填写食物名称', '拦下请填写饮水量', '拦下没有可保存的内容', '已存已保存 1 项')}
+want = {'日期': '12月30日 周三', '重复': 'weekly3,5', '推迟': '16:00', '撤销': '15:00', '归类': 'event:开会 / body:肩部不适 / food:番茄炒蛋 / food:米饭 / water:500 ml', '取消': '1,,false', '滑动': (True, 1, 0, -1, -1, 0), '栏目滑动': (0, 'rule', 'food', 'food', True), '远日期': True, '改类别': 'event:肩膀有点疼 food:肩膀有点疼 water:250 mem:肩膀有点疼 body:肩', '手动添加': '1嗯嗯', '贴边': (True, False, False),
+  '菜单': '编辑/重复/提醒方式/跳过这一次/复制一项/复制文字/删除全部', '计划菜单': '编辑/推迟 1 小时/提醒方式/跳过这一天/删除', '删除计划项': (False, True), '复制一项': 'oncetrue', '引导': 'false,false,true,true,true', '改过的字': '15:00', '两指': '0', '斜滑不滚动': True, '菜单打开时不翻页': 0, '提醒方式': True, '保存校验': ('拦下请填写食物名称', '拦下请填写饮水量', '拦下没有可保存的内容', '已存已保存 1 项')}
 bad = {k: got.get(k) for k, v in want.items() if got.get(k) != v}
 assert not bad and not errs, (bad, errs)
 print(f'共 {len(want)} 项，全部通过，没有脚本错误')

@@ -470,10 +470,10 @@ function planFood() {
 /* 记录页 */
 const REC_SUBS = [['week', '本周'], ['chart', '曲线'], ['test', '测试'], ['hist', '历史']];
 const PLAN_SUBS = [['phase', '阶段'], ['food', '饮食'], ['rule', '原则'], ['ex', '动作'], ['special', '特殊情况'], ['set', '设置']];
+const recBody = k => ({ week: recWeek, chart: recChart, test: recTest, hist: recHist }[k])();
 function pageRec() {
   const subs = REC_SUBS;
-  const body = { week: recWeek, chart: recChart, test: recTest, hist: recHist }[V.recSub]();
-  return `<div class="page-title">记录</div><div class="tabs-sub">${subs.map(([k, n]) => `<button class="chip ${V.recSub === k ? 'on' : ''}" data-act="recSub" data-k="${k}">${n}</button>`).join('')}</div>${body}`;
+    return `<div class="page-title">记录</div><div class="tabs-sub">${subs.map(([k, n]) => `<button class="chip ${V.recSub === k ? 'on' : ''}" data-act="recSub" data-k="${k}">${n}</button>`).join('')}</div><div class="daywrap tall"><div id="day">${recBody(V.recSub)}</div></div>`;
 }
 function weekStats(mon) {
   let train = 0, ball = 0, sl = [], pr = [];
@@ -551,10 +551,10 @@ function recHist() {
 }
 
 /* 计划页 */
+const planBody = k => ({ phase: planPhase, food: planFood, rule: planRule, ex: planEx, special: planSpecial, set: planSet }[k])();
 function pagePlan() {
   const subs = PLAN_SUBS;
-  const body = { phase: planPhase, food: planFood, rule: planRule, ex: planEx, special: planSpecial, set: planSet }[V.planSub]();
-  return `<div class="page-title">计划</div><div class="tabs-sub">${subs.map(([k, n]) => `<button class="chip ${V.planSub === k ? 'on' : ''}" data-act="planSub" data-k="${k}">${n}</button>`).join('')}</div>${body}`;
+  return `<div class="page-title">计划</div><div class="tabs-sub">${subs.map(([k, n]) => `<button class="chip ${V.planSub === k ? 'on' : ''}" data-act="planSub" data-k="${k}">${n}</button>`).join('')}</div><div class="daywrap tall"><div id="day">${planBody(V.planSub)}</div></div>`;
 }
 function planPhase() {
   const i = dayIdx(today());
@@ -587,7 +587,8 @@ function planSpecial() {
 function planSet() {
   const st = S.settings;
   return `<section class="sheet"><h2>作息</h2><p class="muted">时间线、提醒都按这里算。</p>
-      ${PK.row('time', '起床', 'data-binds="wake"', st.wake)}${PK.row('time', '训练', 'data-binds="train"', st.train)}${PK.row('time', '睡觉', 'data-binds="sleep"', st.sleep)}${PK.row('date', '计划开始日', 'data-binds="start"', st.start)}</section>
+      ${PK.row('time', '起床', 'data-binds="wake"', st.wake)}${PK.row('time', '训练', 'data-binds="train"', st.train)}${PK.row('time', '睡觉', 'data-binds="sleep"', st.sleep)}${PK.row('date', '计划开始日', 'data-binds="start"', st.start)}
+      ${N.isNative ? `<div class="lvr"><span>起床闹钟<small class="sm">在手机的“时钟”应用里添加 ${st.wake} 的闹钟</small></span><button class="btn ghost small" data-act="alarmSet">添加</button></div>` : ''}</section>
     ${remindSettings()}
     ${voiceSettings()}
     <section class="sheet"><h2>语音按钮</h2><div class="check"><button class="box ${st.fab === false ? '' : 'on'}" data-act="fabToggle" aria-pressed="${st.fab !== false}" aria-label="悬浮语音按钮"></button><span class="lab">悬浮语音按钮<small>可拖动；推向屏幕边缘可收起，点按恢复</small></span></div></section>

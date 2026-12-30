@@ -46,10 +46,12 @@ public class RemindersPlugin extends Plugin {
     private static boolean strong(PluginCall call) { return "strong".equals(call.getString("kind")); }
     @PluginMethod
     public void tones(PluginCall call) {
-        new Thread(() -> { try { JSObject r = new JSObject(); r.put("now", Tones.get(getContext(), strong(call))); r.put("list", Tones.list(getContext(), strong(call))); call.resolve(r); } catch (JSONException e) { call.reject("铃声列表读取失败"); } }).start();
+        new Thread(() -> { try { JSObject r = new JSObject(); r.put("now", Tones.get(getContext(), strong(call))); if (strong(call)) r.put("vol", Tones.volume(getContext())); r.put("list", Tones.list(getContext(), strong(call))); call.resolve(r); } catch (JSONException e) { call.reject("铃声列表读取失败"); } }).start();
     }
     @PluginMethod
     public void playTone(PluginCall call) { new Thread(() -> { try { Tones.play(getContext(), call.getString("id", ""), strong(call)); call.resolve(); } catch (Exception e) { call.reject("此铃声无法播放"); } }).start(); }
+    @PluginMethod
+    public void setVolume(PluginCall call) { Tones.setVolume(getContext(), call.getInt("v", 100)); call.resolve(); }
     @PluginMethod
     public void stopTone(PluginCall call) { Tones.quit(); call.resolve(); }
     @PluginMethod

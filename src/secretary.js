@@ -47,20 +47,20 @@ function agDate() { return V.agDate || today(); }
 function editEvent(id) { const ev = S.agenda.find(x => x.id === id); if (ev) openAgendaCard([Object.assign({}, ev, { days: (ev.days || []).slice() })], 'edit', ev.id); }
 /* 某一天的清单。左右滑时前后两天也用它画 */
 function agendaDay(s) {
-  const tl = dayTimeline(s), isToday = s === today(), pos = isToday ? nowOnTimeline(tl) : { cur: -1 };
+  const tl = dayTimeline(s), t0 = today(), pos = s === t0 ? nowOnTimeline(tl) : { cur: s < t0 ? tl.items.length : -1 }, lg = S.logs[s] || {}, dn = { morning: lg.morning, evening: lg.evening, train: lg.done };
   return `<section class="sheet"><div class="spread"><h2 style="margin:0">${cnDate(s)}</h2><button class="btn ghost small" data-act="agAdd">＋ 添加</button></div>
       <ul class="tl ag">${tl.items.map((it, k) => {
         const cls = k < pos.cur ? 'past' : k === pos.cur ? 'cur' : '';
-        return `<li class="${cls} ${it.ev ? 'mine' : ''}" data-act="${it.ev ? 'agEdit' : 'baseEdit'}" data-press="${it.ev ? 'ev' : 'base'}" data-id="${it.ev || it.id}"><span class="t">${it.allDay ? '全天' : fmt(it.t)}</span><span class="dot"></span>
+        return `<li class="${cls} ${it.ev ? 'mine' : ''} ${dn[it.key] ? 'done' : ''}" data-act="${it.ev ? 'agEdit' : 'baseEdit'}" data-press="${it.ev ? 'ev' : 'base'}" data-id="${it.ev || it.id}"><span class="t">${it.allDay ? '全天' : fmt(it.t)}</span><span class="dot"></span>
           <div><div class="tt">${esc(it.tt)}${it.remind >= 0 ? ' <span class="tag">提醒</span>' : ''}${it.repeat && it.repeat !== 'once' ? ` <span class="tag">${REPEAT_NAME[it.repeat]}</span>` : ''}${it.base && it.edited ? ' <span class="tag">改过</span>' : ''}</div>
           ${it.td ? `<div class="td">${esc(it.td)}</div>` : ''}</div></li>`; }).join('')}</ul>
       <p class="muted" style="margin-top:8px">点按可编辑，长按显示更多操作，左右滑动切换日期。</p></section>`;
 }
 function pageAgenda() {
   agendaInit(); const s = agDate(), t0 = today();
-  // 日期条固定两周；看更远的日子时，日期条跟着移过去，“今天”始终留在最前面
-  const from = diffDays(t0, s) > 11 ? addDays(s, -5) : t0, days = [...Array(14)].map((_, k) => addDays(from, k)); if (from !== t0) days.unshift(t0);
-  const strip = days.map(d => { const lab = d === t0 ? '今天' : d === addDays(t0, 1) ? '明天' : WEEK[parse(d).getDay()];
+  // 日期条是前一周到后两周；看更远的日子时，日期条跟着移过去，“今天”始终留在最前面
+  const off = diffDays(t0, s), near = off >= -7 && off <= 13, from = addDays(near ? t0 : s, -7), days = [...Array(21)].map((_, k) => addDays(from, k)); if (!days.includes(t0)) days.unshift(t0);
+  const strip = days.map(d => { const n = diffDays(t0, d), lab = n === 0 ? '今天' : n === 1 ? '明天' : n === -1 ? '昨天' : WEEK[parse(d).getDay()];
     return `<button class="chip ${d === s ? 'on' : ''}" data-act="agDay" data-d="${d}">${lab}<small style="opacity:.7"> ${shortDate(d)}</small></button>`; }).join('');
   const reps = S.agenda.filter(e => e.repeat && e.repeat !== 'once');
   return `<div class="page-title">日程</div>
@@ -76,7 +76,7 @@ function repeatText(e) { return ['weekly', 'biweekly'].includes(e.repeat) ? REPE
 function hiddenBase() {
   const h = Object.keys(S.baseEdit || {}).filter(k => S.baseEdit[k].hidden); if (!h.length) return '';
   const names = { wake: '起床', morning: '早晨激活', breakfast: '早餐', lunch: '午餐', nap: '午睡', presnack: '训练前加餐', train: '训练', dinner: '晚餐', nsnack: '睡前加餐', evening: '睡前拉伸', bed: '上床' };
-  return `<section class="sheet"><h2>已隐藏的计划项</h2><div class="row wrap">${h.map(k => `<button class="chip" data-act="baseShow" data-id="${k}">${names[k] || k} 恢复</button>`).join('')}</div></section>`;
+  return `<section class="sheet"><h2>已删除的计划项</h2><div class="row wrap">${h.map(k => `<button class="chip" data-act="baseShow" data-id="${k}">${names[k] || k} 恢复</button>`).join('')}</div></section>`;
 }
 
 /* 确认卡 / 编辑卡 */
@@ -121,7 +121,7 @@ function baseCardHtml() {
     <div class="tin sub ml"><textarea data-bf="td" rows="3" class="ta" aria-label="内容">${esc(r.td)}</textarea>${micBtn()}</div>
     <div class="seg2" style="margin-top:10px"><button class="chip ${r.scope === 'day' ? 'on' : ''}" data-act="bScope" data-v="day">仅 ${shortDate(agDate())}</button><button class="chip ${r.scope === 'always' ? 'on' : ''}" data-act="bScope" data-v="always">每天</button></div>
     <p class="muted">${['train'].includes(M.id) ? '选“每天”会同时修改设置里的训练时间。' : '选“每天”后时间固定，不再随起床和训练时间推算。'}</p>
-    <div class="row wrap" style="margin-top:6px"><button class="btn ghost small" data-act="bHide">隐藏</button>${M.edited ? '<button class="btn ghost small" data-act="bReset">恢复默认</button>' : ''}</div>
+    <div class="row wrap" style="margin-top:6px"><button class="btn ghost small" data-act="bHide">${r.scope === 'day' ? '跳过这一天' : '删除'}</button>${M.edited ? '<button class="btn ghost small" data-act="bReset">恢复默认</button>' : ''}</div>
     <button class="btn go block" style="margin-top:12px" data-act="bSave">保存</button>
   </div></div>`;
 }
@@ -306,7 +306,7 @@ document.addEventListener('click', e => {
       if (M.id === 'train' && ch.t && r.scope === 'always') { S.settings.train = ch.t; delete ch.t; }
       if (r.scope === 'always') S.baseEdit[M.id] = Object.assign({}, S.baseEdit[M.id] || {}, ch);
       else { const l = logOf(agDate(), true); l.baseEdit = l.baseEdit || {}; l.baseEdit[M.id] = Object.assign({}, l.baseEdit[M.id] || {}, ch); }
-      modal = null; drawModal(); save(); scheduleAgenda(); render(); toast(a === 'bHide' ? '已隐藏，可在日程页底部恢复' : '已保存'); break; }
+      modal = null; drawModal(); save(); scheduleAgenda(); render(); toast(a === 'bHide' ? (M.row.scope === 'day' ? '已跳过这一天' : '已删除，可在日程页底部恢复') : '已保存'); break; }
     case 'bReset': { delete S.baseEdit[modal.id]; const l = S.logs[agDate()]; if (l && l.baseEdit) delete l.baseEdit[modal.id]; modal = null; drawModal(); save(); scheduleAgenda(); render(); break; }
     case 'baseShow': { const e2 = S.baseEdit[el.dataset.id]; if (e2) { delete e2.hidden; if (!Object.keys(e2).length) delete S.baseEdit[el.dataset.id]; } save(); scheduleAgenda(); render(); break; }
     case 'editDay': V.tab = 'agenda'; V.agDate = viewDate() === today() ? null : viewDate(); render(); window.scrollTo(0, 0); break;

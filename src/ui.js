@@ -126,8 +126,8 @@ const PRESS = {
     return [['编辑', 'edit', () => openBaseEdit(id)], ['推迟 1 小时', 'later', () => { day({ t: fmt(it.t + 60) }); toastUndo(`已推迟到 ${fmt(it.t + 60)}`, undo); }],
       ['提醒方式', 'bell', () => { openBaseEdit(id); const f = document.querySelector('#modal .pkf[data-t=remind]'); if (f) pkOpen(f); }],
       it.edited && ['恢复默认', 'undo', () => { const b0 = S.baseEdit[id]; delete S.baseEdit[id]; const l = S.logs[d]; if (l && l.baseEdit) delete l.baseEdit[id]; agChanged(); toastUndo('已恢复默认', () => { if (b0) S.baseEdit[id] = b0; undo(); }); }],
-      ['当天隐藏', 'hide', () => { day({ hidden: true }); toastUndo('当天已隐藏', undo); }],
-      ['每天隐藏', 'trash', () => { const b0 = S.baseEdit[id] && Object.assign({}, S.baseEdit[id]); S.baseEdit[id] = Object.assign({}, b0, { hidden: true }); agChanged(); toastUndo('已隐藏，可在页面底部恢复', () => { if (b0) S.baseEdit[id] = b0; else delete S.baseEdit[id]; agChanged(); }); }, 1]].filter(Boolean);
+      ['跳过这一天', 'arrow', () => { day({ hidden: true }); toastUndo('已跳过这一天', undo); }],
+      ['删除', 'trash', () => { const b0 = S.baseEdit[id] && Object.assign({}, S.baseEdit[id]); S.baseEdit[id] = Object.assign({}, b0, { hidden: true }); agChanged(); toastUndo('已删除，可在页面底部恢复', () => { if (b0) S.baseEdit[id] = b0; else delete S.baseEdit[id]; agChanged(); }); }, 1]].filter(Boolean);
   },
   food(id) {
     const l = S.logs[viewDate()], f = l && (l.food || []).find(x => x.id === id); if (!f) return null;
@@ -172,20 +172,26 @@ function kbCheck() {
 (window.visualViewport || window).addEventListener('resize', kbCheck);
 document.addEventListener('click', e => { if (typing() && !e.target.closest('input,textarea,label,[data-mic]')) document.activeElement.blur(); });
 
-/* ---------- 日程页左右滑切换日期：只有当天清单跟着手指走，旁边是提前画好的前一天、后一天 ---------- */
+/* ---------- 左右滑：日程页换日期，计划、记录页换栏目。只有内容区跟着手指走，旁边是提前画好的上一页、下一页 ---------- */
 let sw = null;
-const dayTo = dir => { const n = addDays(agDate(), dir); return n < today() ? null : n; };
-const paneOf = dir => { const n = dayTo(dir); if (!n) return null; const p = document.createElement('div'); p.className = 'daypane'; p.style.left = `${dir * 100}%`; p.setAttribute('aria-hidden', 'true'); p.innerHTML = agendaDay(n); return p; };
+const SW = {
+  agenda: { to: dir => addDays(agDate(), dir), html: n => agendaDay(n), go: n => { V.agDate = n === today() ? null : n; } },
+  plan: { to: dir => subTo(PLAN_SUBS, V.planSub, dir), html: k => planBody(k), go: k => { V.planSub = k; } },
+  rec: { to: dir => subTo(REC_SUBS, V.recSub, dir), html: k => recBody(k), go: k => { V.recSub = k; } },
+};
+const subTo = (list, cur, dir) => { const n = list[list.findIndex(x => x[0] === cur) + dir]; return n ? n[0] : null; };
+/* 栏目长短不一：已经往下滚了一段时，旁边那页从看得见的位置开始画，切过去后再把滚动位置收回来，画面不跳 */
+const paneOf = (s, dir) => { const n = s.on.to(dir); if (!n) return null; const p = document.createElement('div'); p.className = 'daypane'; p.style.left = `${dir * 100}%`; p.style.top = s.skip + 'px'; p.setAttribute('aria-hidden', 'true'); p.innerHTML = s.on.html(n); return p; };
 document.addEventListener('touchstart', e => {
-  if (sw && sw.busy) return; if (sw && sw.on) { swBack(); return; } sw = null; if (modal || V.mode || pressOpen() || V.tab !== 'agenda' || e.touches.length !== 1) return;
-  const t = e.touches[0], w = window.innerWidth, el = e.target.closest('#day'); if (!el || t.clientX < 24 || t.clientX > w - 24) return;
-  sw = { el, x: t.clientX, y: t.clientY, t: Date.now(), on: false, dx: 0 };
+  if (sw && sw.busy) return; if (sw && sw.live) { swBack(); return; } sw = null; if (modal || V.mode || pressOpen() || !SW[V.tab] || e.touches.length !== 1) return;
+  const t = e.touches[0], w = window.innerWidth, el = e.target.closest('#day'); if (!el || t.clientX < 24 || t.clientX > w - 24 || e.target.closest('input[type=range],.scrollx')) return;
+  sw = { el, on: SW[V.tab], tab: V.tab, x: t.clientX, y: t.clientY, t: Date.now(), live: false, dx: 0 };
 }, { passive: true });
 document.addEventListener('touchmove', e => {
   if (!sw || sw.busy) return; if (e.touches.length !== 1 || pressOpen()) { swBack(); return; } const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
-  if (!sw.on) {
+  if (!sw.live) {
     if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } if (Math.abs(dx) < 12) return;
-    sw.on = true; sw.x = t.clientX; clearTimeout(prT); prXY = null; sw.panes = [-1, 1].map(paneOf); sw.panes.forEach(p => p && sw.el.appendChild(p)); return;
+    sw.live = true; sw.x = t.clientX; clearTimeout(prT); prXY = null; sw.skip = V.tab === 'agenda' ? 0 : Math.max(0, Math.round(12 - sw.el.getBoundingClientRect().top)); sw.panes = [-1, 1].map(d => paneOf(sw, d)); sw.panes.forEach(p => p && sw.el.appendChild(p)); return;
   }
   if (e.cancelable) e.preventDefault(); // 已经在横滑，不再带着页面上下动
   sw.dx = Math.max(sw.panes[1] ? -innerWidth : 0, Math.min(sw.panes[0] ? innerWidth : 0, dx)); // 没有可去的日期就不动
@@ -196,11 +202,11 @@ function swSlide(s, to, then) { // 松手后滑到位；系统关了动画也保
   s.busy = true; const from = `translate3d(${s.dx}px,0,0)`, end = `translate3d(${to}px,0,0)`, d = Math.min(220, Math.max(90, Math.abs(to - s.dx) * .55)); let done = false; const fin = () => { if (done) return; done = true; swClean(s); if (then) then(); };
   s.el.style.transform = end; const an = s.el.animate([{ transform: from }, { transform: end }], { duration: d, easing: 'cubic-bezier(.2,.7,.3,1)' }); an.onfinish = fin; an.oncancel = fin; setTimeout(fin, d + 120);
 }
-function swBack() { const s = sw; if (!s || !s.on) { sw = null; return; } swSlide(s, 0); }
+function swBack() { const s = sw; if (!s || !s.live) { sw = null; return; } swSlide(s, 0); }
 document.addEventListener('touchend', () => {
-  const s = sw; if (!s || s.busy) return; if (!s.on) { sw = null; return; }
-  const dir = s.dx < 0 ? 1 : -1, v = Math.abs(s.dx) / Math.max(1, Date.now() - s.t), n = s.dx && dayTo(dir);
+  const s = sw; if (!s || s.busy) return; if (!s.live) { sw = null; return; }
+  const dir = s.dx < 0 ? 1 : -1, v = Math.abs(s.dx) / Math.max(1, Date.now() - s.t), n = s.dx && s.on.to(dir);
   if (!n || !(Math.abs(s.dx) > innerWidth * .28 || (v > .4 && Math.abs(s.dx) > 32))) { swBack(); return; }
-  swSlide(s, -dir * s.el.offsetWidth, () => { V.agDate = n === today() ? null : n; render(); });
+  swSlide(s, -dir * s.el.offsetWidth, () => { if (V.tab !== s.tab) return; const y = scrollY - s.skip; s.on.go(n); render(); if (s.skip) scrollTo(0, y); });
 });
 document.addEventListener('touchcancel', () => { if (sw && !sw.busy) swBack(); });

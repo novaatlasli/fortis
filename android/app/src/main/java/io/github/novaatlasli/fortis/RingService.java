@@ -84,9 +84,10 @@ public class RingService extends Service {
         synchronized (LOCK) { List<JSONObject> l = items(c); int n = l.size(); drop(l, id); if (l.size() == n) return; store(c, l); if (l.isEmpty()) end(c); else if (self != null) self.ui.post(self::refresh); }
     }
     /** 上次响铃时进程被系统关掉的，补成静默通知。 */
-    static void recover(Context c) { if (!live && !items(c).isEmpty()) hush(c); }
+    static void recover(Context c) { if (!live) { if (!items(c).isEmpty()) hush(c); Tones.lower(c); } }
     static void mute() { RingService s = self; if (s != null) s.ui.post(() -> { s.muted = true; s.silence(); }); }
     static boolean hidden(Context c) { RingService s = self; return ringing(c) && (s == null || s.banner == null) && !AlarmActivity.showing(); }
+    static boolean sounding() { RingService s = self; return s != null && s.player != null; }
     static boolean ringing(Context c) { return live && !items(c).isEmpty(); }
     /** 全屏页被切到后面、手机解锁后：还在响，就把操作放到看得见的地方。 */
     static void recheck() { RingService s = self; if (s != null) s.ui.postDelayed(() -> { if (self == s && !AlarmActivity.showing() && s.banner == null && !items(s).isEmpty() && !s.locked()) s.display(); }, 500); }
@@ -161,11 +162,11 @@ public class RingService extends Service {
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attr).build(); am.requestAudioFocus(focus);
         for (Uri u : new Uri[] { Tones.uri(this, Tones.get(this, true)), Tones.fallback(this, true) }) {
             if (u == null) continue;
-            try { player = Tones.open(this, u, true, true); player.start(); return; } catch (java.io.IOException | RuntimeException e) { player = null; }
+            try { player = Tones.open(this, u, true, true); player.start(); Tones.raise(this); return; } catch (java.io.IOException | RuntimeException e) { player = null; }
         }
     }
     private void silence() {
-        if (player != null) { try { player.stop(); } catch (IllegalStateException ignored) { } player.release(); player = null; }
+        if (player != null) { try { player.stop(); } catch (IllegalStateException ignored) { } player.release(); player = null; Tones.lower(this); }
         if (vibrator != null) { vibrator.cancel(); vibrator = null; }
         if (focus != null) { ((AudioManager) getSystemService(AUDIO_SERVICE)).abandonAudioFocusRequest(focus); focus = null; }
     }
